@@ -6,6 +6,7 @@ import { useFonts } from 'expo-font';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LanguageProvider } from '@/context/LanguageContext';
+import { PreferencesProvider } from '@/context/PreferencesContext';
 import { LaunchSplashOverlay } from '@/components/LaunchSplashOverlay';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -65,7 +66,8 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <LanguageProvider>
-        <ThemeProvider value={DarkTheme}>
+        <PreferencesProvider>
+          <ThemeProvider value={DarkTheme}>
           <View style={styles.webOuter}>
             <View style={styles.webInner}>
               {assetsReady ? (
@@ -73,7 +75,7 @@ export default function RootLayout() {
                   <Stack.Screen name="index" options={{ headerShown: false }} />
                 </Stack>
               ) : (
-                <View style={{ flex: 1, backgroundColor: '#050B2E' }} />
+                <View style={{ flex: 1, backgroundColor: '#0E3C8C' }} />
               )}
               <LaunchSplashOverlay
                 readyToStartTimer={assetsReady}
@@ -81,7 +83,8 @@ export default function RootLayout() {
               />
             </View>
           </View>
-        </ThemeProvider>
+          </ThemeProvider>
+        </PreferencesProvider>
       </LanguageProvider>
     </SafeAreaProvider>
   );

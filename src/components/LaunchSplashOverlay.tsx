@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Image, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
-const SPLASH_HOLD_MS = 1500;
-const SPLASH_FADE_MS = 350;
+const SPLASH_HOLD_MS = 400;
+const SPLASH_FADE_MS = 300;
 
 // Module-level guard guarantees the launch splash renders strictly once per cold app start
 let hasCompletedColdLaunch = false;
@@ -68,7 +68,7 @@ export function LaunchSplashOverlay({
       style={[styles.overlay, { opacity }]}>
       <StatusBar style="light" />
       <Image
-        source={require('../../assets/images/splash-screen.png')}
+        source={require('../../assets/splash.png')}
         style={styles.splashImage}
         resizeMode="cover"
         fadeDuration={0}
@@ -82,7 +82,7 @@ export function LaunchSplashOverlay({
 const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#050B2E',
+    backgroundColor: '#0E3C8C',
     zIndex: 9999,
     elevation: 9999,
   },

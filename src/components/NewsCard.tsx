@@ -436,14 +436,13 @@ export function NewsCard({
             height={photoHeight}
             isActive={isActive}
           />
-          {/* 1. Channel Brand Badge at TOP-LEFT of photo */}
-          <View style={styles.photoTopBrandBadge}>
+          {/* 1. Enlarged Transparent Channel Brand Logo at TOP-LEFT of photo */}
+          <View style={styles.photoTopBrandBadge} pointerEvents="none">
             <Image
               source={require('../../assets/images/ntoday-official-logo.png')}
               style={styles.photoTopBrandLogo}
               resizeMode="contain"
             />
-            <Text style={styles.photoTopBrandText}>NTODAY NEWS</Text>
           </View>
 
           {/* 2. Reporter / Location Badge at BOTTOM-LEFT of photo (No redundant "NToday News") */}
@@ -691,31 +690,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  // Channel Brand Badge at TOP-LEFT of photo
+  // Enlarged transparent Channel Brand Logo at TOP-LEFT of photo (no background container or text)
   photoTopBrandBadge: {
     position: 'absolute',
-    top: 8,
-    left: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 4,
-    gap: 5,
+    top: 10,
+    left: 10,
+    backgroundColor: 'transparent',
     zIndex: 10,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   photoTopBrandLogo: {
-    width: 17,
-    height: 15,
-  },
-  photoTopBrandText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    width: 60,
+    height: 36,
   },
   // Small Reporter badge attached to bottom-left of photo (like Way2News)
   photoReporterBottomBadge: {

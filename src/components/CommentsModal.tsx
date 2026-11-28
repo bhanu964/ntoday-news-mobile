@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NewsComment } from '@/types/news';
 import { CommentsService } from '@/services/commentsService';
+import { StorageService } from '@/services/storageService';
 import { useLanguage } from '@/context/LanguageContext';
 
 interface CommentsModalProps {
@@ -51,6 +52,13 @@ export function CommentsModal({
     if (articleId) {
       try {
         const saved = await CommentsService.addComment(articleId, userName, text);
+        StorageService.addUserCommentHistory({
+          id: saved.id,
+          articleId,
+          articleTitle: storyTitle,
+          text: saved.text,
+          createdAt: new Date().toISOString(),
+        }).catch(() => {});
         onAddComment(saved);
         return;
       } catch (err: unknown) {
@@ -70,6 +78,16 @@ export function CommentsModal({
       timeAgo: 'Just now',
       likesCount: 0,
     };
+
+    if (articleId) {
+      StorageService.addUserCommentHistory({
+        id: newComment.id,
+        articleId,
+        articleTitle: storyTitle,
+        text: newComment.text,
+        createdAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
 
     onAddComment(newComment);
   };

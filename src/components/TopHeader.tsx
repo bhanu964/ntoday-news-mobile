@@ -37,23 +37,35 @@ export function TopHeader({
 
   return (
     <View style={[styles.headerContainer, { paddingTop: Math.max(insets.top, 8) }]}>
-      {/* 1. Left: Human/User Profile Button (Opens User Settings, Name, Profile) */}
-      <TouchableOpacity
-        style={styles.userButton}
-        onPress={onUserPress}
-        activeOpacity={0.7}
-        accessibilityLabel="User Profile and Settings">
-        <Ionicons name="person-outline" size={19} color="#FFFFFF" />
-      </TouchableOpacity>
+      {/* 1. Left: Profile Icon + Enlarged NToday News Logo */}
+      <View style={styles.leftSection}>
+        <TouchableOpacity
+          style={styles.userButton}
+          onPress={onUserPress}
+          activeOpacity={0.7}
+          accessibilityLabel="User Profile and Settings">
+          <Ionicons name="person-outline" size={18} color="#FFFFFF" />
+        </TouchableOpacity>
 
-      {/* 2. Center: Clean Segmented Filter Capsule (News | Unread) */}
+        <Image
+          source={require('../../assets/images/ntoday-official-logo.png')}
+          style={styles.headerLogo}
+          resizeMode="contain"
+          accessibilityLabel="N Today News"
+        />
+      </View>
+
+      {/* 2. Center: Segmented Filter Capsule (News | Unread) */}
       <View style={styles.segmentedContainer}>
         {/* News */}
         <TouchableOpacity
           style={[styles.segmentPill, activeFilter === 'latest' && styles.segmentPillActive]}
           onPress={() => onFilterChange('latest')}
           activeOpacity={0.8}>
-          <Text style={[styles.segmentText, activeFilter === 'latest' && styles.segmentTextActive]}>
+          <Text
+            style={[styles.segmentText, activeFilter === 'latest' && styles.segmentTextActive]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.1}>
             {t.newsTab}
           </Text>
         </TouchableOpacity>
@@ -63,38 +75,44 @@ export function TopHeader({
           style={[styles.segmentPill, activeFilter === 'unread' && styles.segmentPillActive]}
           onPress={() => onFilterChange('unread')}
           activeOpacity={0.8}>
-          <Text style={[styles.segmentText, activeFilter === 'unread' && styles.segmentTextActive]}>
+          <Text
+            style={[styles.segmentText, activeFilter === 'unread' && styles.segmentTextActive]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.1}>
             {t.unreadTab}
           </Text>
           {unreadCount > 0 && (
             <View style={styles.badgeRed}>
-              <Text style={styles.badgeRedText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+              <Text style={styles.badgeRedText} maxFontSizeMultiplier={1.0}>
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </Text>
             </View>
           )}
         </TouchableOpacity>
       </View>
 
-      {/* 3. Right: Clean Logo + [తె | A] Language Toggle Pill */}
-      <View style={styles.rightSection}>
-        <Image
-          source={require('../../assets/images/ntoday-official-logo.png')}
-          style={styles.headerLogo}
-          resizeMode="contain"
-        />
-        <TouchableOpacity
-          style={styles.langPill}
-          activeOpacity={0.75}
-          onPress={handleLangPress}
-          accessibilityLabel={isTelugu ? 'Switch language to English' : 'Switch language to Telugu'}>
-          <View style={[styles.langSegment, isTelugu && styles.langSegmentActive]}>
-            <Text style={[styles.langText, isTelugu && styles.langTextActive]}>తె</Text>
-          </View>
-          <View style={styles.langDivider} />
-          <View style={[styles.langSegment, !isTelugu && styles.langSegmentActive]}>
-            <Text style={[styles.langText, !isTelugu && styles.langTextActive]}>A</Text>
-          </View>
-        </TouchableOpacity>
-      </View>
+      {/* 3. Right: Exact-Fit [తె | A] Language Toggle Pill */}
+      <TouchableOpacity
+        style={styles.langPill}
+        activeOpacity={0.75}
+        onPress={handleLangPress}
+        accessibilityLabel={isTelugu ? 'Switch language to English' : 'Switch language to Telugu'}>
+        <View style={[styles.langSegment, isTelugu && styles.langSegmentActive]}>
+          <Text
+            style={[styles.langText, isTelugu && styles.langTextActive]}
+            maxFontSizeMultiplier={1.0}>
+            తె
+          </Text>
+        </View>
+        <View style={styles.langDivider} />
+        <View style={[styles.langSegment, !isTelugu && styles.langSegmentActive]}>
+          <Text
+            style={[styles.langText, !isTelugu && styles.langTextActive]}
+            maxFontSizeMultiplier={1.0}>
+            A
+          </Text>
+        </View>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -104,16 +122,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingBottom: 8,
+    gap: 8,
     backgroundColor: '#121214',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#26262a',
     zIndex: 10,
   },
+  leftSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
   userButton: {
-    width: 35,
-    height: 35,
+    width: 34,
+    height: 34,
     borderRadius: 8,
     backgroundColor: '#1E1E24',
     borderWidth: 1,
@@ -121,12 +146,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  headerLogo: {
+    width: 48,
+    height: 29,
+  },
   segmentedContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
     backgroundColor: '#1f1f23',
     borderRadius: 24,
-    padding: 3,
+    padding: 2.5,
     gap: 2,
     borderWidth: 0.5,
     borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -134,8 +164,8 @@ const styles = StyleSheet.create({
   segmentPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5.5,
     borderRadius: 20,
   },
   segmentPillActive: {
@@ -162,43 +192,40 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
   },
-  rightSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  headerLogo: {
-    width: 38,
-    height: 23,
-    borderRadius: 3,
-  },
   langPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'center',
+    flexShrink: 0,
     backgroundColor: '#1E1E24',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     padding: 2,
-    borderRadius: 16,
+    borderRadius: 15,
   },
   langSegment: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    minWidth: 26,
+    height: 24,
+    paddingHorizontal: 7,
     borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   langSegmentActive: {
     backgroundColor: '#E50914',
   },
   langDivider: {
     width: 1,
-    height: 11,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    marginHorizontal: 1,
+    height: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    marginHorizontal: 1.5,
   },
   langText: {
-    color: '#A1A1AA',
-    fontSize: 11,
+    color: '#D4D4D8',
+    fontSize: 11.5,
     fontWeight: '700',
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   langTextActive: {
     color: '#FFFFFF',

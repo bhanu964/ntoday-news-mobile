@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -8,15 +8,73 @@ import {
   TextInput,
   Modal,
   Alert,
-  Linking,
   ActivityIndicator,
+  Image,
+  BackHandler,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StorageService } from '@/services/storageService';
 import { AuthService } from '@/services/authService';
+import { AccountService } from '@/services/accountService';
+import { ArticlesService } from '@/services/articlesService';
+import { isSupabaseReady } from '@/services/supabaseClient';
+import { NewsArticle } from '@/types/news';
 import { UserProfile } from '@/types/user';
 import { useLanguage } from '@/context/LanguageContext';
+import { usePreferences } from '@/context/PreferencesContext';
+import { FullArticleModal } from './FullArticleModal';
+import {
+  AccountBanner,
+  AccountMenuRow,
+  AccountSectionLabel,
+  getInitials,
+} from './account/AccountShared';
+import { EditProfileScreen } from './account/EditProfileScreen';
+import {
+  BookmarksScreen,
+  MyCommentsScreen,
+  MySubmissionsScreen,
+  ReadingHistoryScreen,
+  SavedShortsScreen,
+} from './account/ActivityScreens';
+import {
+  AppearanceScreen,
+  FeedContentScreen,
+  FontSizeScreen,
+  LanguagePreferencesScreen,
+  NotificationsSettingsScreen,
+} from './account/PreferencesScreens';
+import { FollowUsScreen, PrivacySafetyScreen } from './account/PrivacyFollowScreens';
+import { FeedbackScreen } from './account/FeedbackScreen';
+
+type AccountRoute =
+  | 'main'
+  | 'edit_profile'
+  | 'my_submissions'
+  | 'reading_history'
+  | 'bookmarks'
+  | 'saved_shorts'
+  | 'my_comments'
+  | 'feed_content'
+  | 'language'
+  | 'notifications'
+  | 'font_size'
+  | 'appearance'
+  | 'privacy_safety'
+  | 'follow_us'
+  | 'feedback';
+
+/**
+ * Extensible feature flags for future Account capabilities.
+ * Unfinished modules remain disabled here so they are never exposed in UI.
+ */
+export const ACCOUNT_FUTURE_FEATURES = {
+  reporterVerificationBadges: false,
+  journalistProfiles: false,
+  paidSubscriptions: false,
+  readingAnalytics: false,
+} as const;
 
 interface AccountViewProps {
   onBack: () => void;
@@ -25,39 +83,92 @@ interface AccountViewProps {
 
 export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps) {
   const insets = useSafeAreaInsets();
-  const [bookmarkCount, setBookmarkCount] = useState<number>(0);
+  const { isTelugu: ctxIsTelugu, language, t, setLanguage } = useLanguage();
+  const isTelugu = ctxIsTelugu ?? propIsTelugu ?? true;
+  const { preferences, palette } = usePreferences();
+
+  const [route, setRoute] = useState<AccountRoute>('main');
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const { isTelugu: ctxIsTelugu, t } = useLanguage();
-  const isTelugu = propIsTelugu !== undefined ? propIsTelugu : ctxIsTelugu;
+  const [statusBanner, setStatusBanner] = useState<{
+    type: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
 
-  // Onboarding Modal State
-  const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+  // Activity counts shown as subtle trailing counters/badges
+  const [counts, setCounts] = useState({
+    bookmarks: 0,
+    history: 0,
+    savedShorts: 0,
+    comments: 0,
+  });
+
+  // Inline Article Reader Modal when opening items from History / Bookmarks / Comments
+  const [activeArticle, setActiveArticle] = useState<NewsArticle | null>(null);
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
+  const [resolvingArticle, setResolvingArticle] = useState(false);
+
+  // Mobile OTP Verification / Login Modal State (preserved flow)
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [step, setStep] = useState<'mobile' | 'otp' | 'name'>('mobile');
-  const [mobileNumber, setMobileNumber] = useState<string>('');
-  const [otpCode, setOtpCode] = useState<string>('');
-  const [userName, setUserName] = useState<string>('');
-  const [demoOtp, setDemoOtp] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(false);
-  const [resendTimer, setResendTimer] = useState<number>(30);
+  const [mobileNumber, setMobileNumber] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [userName, setUserName] = useState('');
+  const [demoOtp, setDemoOtp] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [resendTimer, setResendTimer] = useState(30);
 
-  useEffect(() => {
-    StorageService.getBookmarks().then((ids) => {
-      setBookmarkCount(ids.length);
-    });
-    AuthService.getCurrentUser().then((user) => {
-      setUserProfile(user);
+  const refreshCounts = useCallback(async () => {
+    const [bms, hist, shorts, cmts] = await Promise.all([
+      StorageService.getBookmarks(),
+      StorageService.getReadArticleIds(),
+      StorageService.getSavedShortIds(),
+      StorageService.getUserCommentsHistory(),
+    ]);
+    setBookmarkedIds(bms);
+    setCounts({
+      bookmarks: bms.length,
+      history: hist.length,
+      savedShorts: shorts.length,
+      comments: cmts.length,
     });
   }, []);
 
-  // Timer for OTP countdown
   useEffect(() => {
-    let timer: any;
+    AuthService.getCurrentUser().then((user) => {
+      setUserProfile(user);
+    });
+    refreshCounts();
+  }, [refreshCounts]);
+
+  useEffect(() => {
+    if (route === 'main') {
+      refreshCounts();
+    }
+  }, [route, refreshCounts]);
+
+  // Handle Android hardware back inside Account sub-screens
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (route !== 'main') {
+        setRoute('main');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [route]);
+
+  // OTP countdown timer
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
     if (showAuthModal && step === 'otp' && resendTimer > 0) {
       timer = setInterval(() => {
         setResendTimer((prev) => prev - 1);
       }, 1000);
     }
-    return () => clearInterval(timer);
+    return () => {
+      if (timer) clearInterval(timer);
+    };
   }, [showAuthModal, step, resendTimer]);
 
   const handleOpenAuth = () => {
@@ -80,9 +191,9 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
       return;
     }
 
-    setLoading(true);
+    setAuthLoading(true);
     const result = await AuthService.sendOtp(mobileNumber);
-    setLoading(false);
+    setAuthLoading(false);
 
     if (result.success) {
       setDemoOtp(result.otp);
@@ -97,14 +208,16 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
     if (!otpCode || otpCode.trim().length < 4) {
       Alert.alert(
         isTelugu ? 'OTP అవసరం' : 'OTP Required',
-        isTelugu ? 'దయచేసి వచ్చిన 6-అంకెల OTP కోడ్‌ను నమోదు చేయండి.' : 'Please enter the 6-digit OTP code.'
+        isTelugu
+          ? 'దయచేసి వచ్చిన 6-అంకెల OTP కోడ్‌ను నమోదు చేయండి.'
+          : 'Please enter the 6-digit OTP code.'
       );
       return;
     }
 
-    setLoading(true);
+    setAuthLoading(true);
     const result = await AuthService.verifyOtp(mobileNumber, otpCode);
-    setLoading(false);
+    setAuthLoading(false);
 
     if (result.success) {
       setStep('name');
@@ -122,18 +235,17 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
       return;
     }
 
-    setLoading(true);
+    setAuthLoading(true);
     const profile = await AuthService.completeOnboarding(mobileNumber, userName);
     setUserProfile(profile);
-    setLoading(false);
+    setAuthLoading(false);
     setShowAuthModal(false);
-
-    Alert.alert(
-      isTelugu ? 'ధృవీకరణ విజయవంతమైంది!' : 'Verification Complete!',
-      isTelugu
-        ? `స్వాగతం ${profile.name}! మీ ఖాతా NTODAY డేటాబేస్‌లో విజయవంతంగా నమోదు చేయబడింది.`
-        : `Welcome ${profile.name}! Your account is now verified and saved to the database.`
-    );
+    setStatusBanner({
+      type: 'success',
+      message: isTelugu
+        ? `స్వాగతం ${profile.name}! మీ ప్రొఫైల్ సేవ్ చేయబడింది.`
+        : `Welcome ${profile.name}! Your profile is ready.`,
+    });
   };
 
   const handleLogout = () => {
@@ -148,224 +260,529 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
           onPress: async () => {
             await AuthService.logout();
             setUserProfile(null);
+            setRoute('main');
+            setStatusBanner({
+              type: 'info',
+              message: isTelugu ? 'మీరు లాగ్ అవుట్ అయ్యారు.' : 'You have logged out cleanly.',
+            });
           },
         },
       ]
     );
   };
 
+  const handleOpenArticle = useCallback((article: NewsArticle) => {
+    StorageService.markArticleAsRead(article.id);
+    setActiveArticle(article);
+  }, []);
+
+  const handleOpenArticleById = useCallback(
+    async (articleId: string) => {
+      setResolvingArticle(true);
+      try {
+        const cached = await AccountService.resolveArticlesByIds([articleId]);
+        if (cached.length > 0) {
+          handleOpenArticle(cached[0]);
+          return;
+        }
+        const live = await ArticlesService.fetchArticleById(articleId);
+        if (live) {
+          handleOpenArticle(live);
+          return;
+        }
+        Alert.alert(
+          isTelugu ? 'వార్త అందుబాటులో లేదు' : 'Article Unavailable',
+          isTelugu
+            ? 'ఈ వార్త ప్రస్తుతం కాష్‌లో లేదా సర్వర్‌లో కనుగొనబడలేదు.'
+            : 'This story is not currently cached or available on the server.'
+        );
+      } finally {
+        setResolvingArticle(false);
+      }
+    },
+    [handleOpenArticle, isTelugu]
+  );
+
+  const handleToggleBookmark = useCallback(
+    async (articleId: string) => {
+      await StorageService.toggleBookmark(articleId);
+      await refreshCounts();
+    },
+    [refreshCounts]
+  );
+
+  const fontSizeLabel = useMemo(() => {
+    const map = {
+      small: isTelugu ? 'చిన్నది' : 'Small',
+      medium: isTelugu ? 'మధ్యస్థం' : 'Medium',
+      large: isTelugu ? 'పెద్దది' : 'Large',
+      xlarge: isTelugu ? 'అతి పెద్దది' : 'Extra Large',
+    };
+    return map[preferences.fontSize];
+  }, [preferences.fontSize, isTelugu]);
+
+  const appearanceLabel = useMemo(() => {
+    const map = {
+      dark: isTelugu ? 'డార్క్ మోడ్' : 'Dark Mode',
+      light: isTelugu ? 'లైట్ మోడ్' : 'Light Mode',
+      system: isTelugu ? 'సిస్టమ్' : 'System Default',
+    };
+    return map[preferences.appearance];
+  }, [preferences.appearance, isTelugu]);
+
+  // Sub-screen routing inside Account container
+  const renderSubScreen = () => {
+    switch (route) {
+      case 'edit_profile':
+        return (
+          <EditProfileScreen
+            profile={userProfile}
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+            onSaveProfile={(updated) => setUserProfile(updated)}
+            onOpenVerifyMobile={handleOpenAuth}
+          />
+        );
+      case 'my_submissions':
+        return (
+          <MySubmissionsScreen
+            profile={userProfile}
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+          />
+        );
+      case 'reading_history':
+        return (
+          <ReadingHistoryScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+            onOpenArticle={handleOpenArticle}
+            onHistoryChanged={refreshCounts}
+          />
+        );
+      case 'bookmarks':
+        return (
+          <BookmarksScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+            onOpenArticle={handleOpenArticle}
+            onBookmarksChanged={refreshCounts}
+          />
+        );
+      case 'saved_shorts':
+        return (
+          <SavedShortsScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+            onOpenArticle={handleOpenArticle}
+            onShortsChanged={refreshCounts}
+          />
+        );
+      case 'my_comments':
+        return (
+          <MyCommentsScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+            onOpenArticleById={handleOpenArticleById}
+          />
+        );
+      case 'feed_content':
+        return (
+          <FeedContentScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+          />
+        );
+      case 'language':
+        return (
+          <LanguagePreferencesScreen
+            profile={userProfile}
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+            onSyncProfileLanguage={async (lang) => {
+              if (userProfile) {
+                const updated = await AccountService.updateProfile(userProfile, {
+                  name: userProfile.name,
+                  email: userProfile.email,
+                  avatarUrl: userProfile.avatarUrl,
+                  avatarColor: userProfile.avatarColor,
+                  preferredLanguage: lang,
+                });
+                setUserProfile(updated);
+              }
+            }}
+          />
+        );
+      case 'notifications':
+        return (
+          <NotificationsSettingsScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+          />
+        );
+      case 'font_size':
+        return (
+          <FontSizeScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+          />
+        );
+      case 'appearance':
+        return (
+          <AppearanceScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+          />
+        );
+      case 'privacy_safety':
+        return (
+          <PrivacySafetyScreen
+            profile={userProfile}
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+            onNavigateEditProfile={() => setRoute('edit_profile')}
+            onLogout={handleLogout}
+            onAccountDeleted={(msg) => {
+              setUserProfile(null);
+              refreshCounts();
+              setRoute('main');
+              setStatusBanner({ type: 'info', message: msg });
+            }}
+          />
+        );
+      case 'follow_us':
+        return (
+          <FollowUsScreen
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+          />
+        );
+      case 'feedback':
+        return (
+          <FeedbackScreen
+            profile={userProfile}
+            palette={palette}
+            isTelugu={isTelugu}
+            onBack={() => setRoute('main')}
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
+  // True backend verification only when confirmed via configured backend/Supabase
+  const backendVerified = Boolean(userProfile?.isVerified && isSupabaseReady());
+
+  const initials = getInitials(userProfile?.name);
+  const avatarBg = userProfile?.avatarColor || palette.accent;
+
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top, 12) }]}>
-      {/* 1. HEADER */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={onBack}>
-          <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{t.accountTitle}</Text>
-        <View style={{ width: 40 }} />
-      </View>
-
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* 2. USER PROFILE CARD */}
-        <View style={styles.profileCard}>
-          <View style={[styles.avatarCircle, userProfile?.isVerified && styles.avatarVerified]}>
-            {userProfile?.isVerified ? (
-              <Ionicons name="person" size={26} color="#FFFFFF" />
-            ) : (
-              <Ionicons name="person-outline" size={24} color="#A1A1AA" />
-            )}
-            {userProfile?.isVerified && (
-              <View style={styles.verifiedBadgeDot}>
-                <Ionicons name="checkmark" size={10} color="#FFFFFF" />
-              </View>
-            )}
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: palette.background,
+          paddingTop: Math.max(insets.top, 12),
+          paddingBottom: insets.bottom,
+        },
+      ]}>
+      {route !== 'main' ? (
+        renderSubScreen()
+      ) : (
+        <>
+          {/* A. TOP NAVIGATION */}
+          <View style={[styles.header, { borderBottomColor: palette.border }]}>
+            <TouchableOpacity
+              style={styles.backBtn}
+              onPress={onBack}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Back">
+              <Ionicons name="arrow-back" size={23} color={palette.textPrimary} />
+            </TouchableOpacity>
+            <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>
+              {t.accountTitle}
+            </Text>
+            <TouchableOpacity
+              style={[styles.langQuickPill, { backgroundColor: palette.navy }]}
+              onPress={() => setLanguage(language === 'te' ? 'en' : 'te')}
+              activeOpacity={0.8}>
+              <Text style={styles.langQuickText}>{language === 'te' ? 'EN' : 'తె'}</Text>
+            </TouchableOpacity>
           </View>
 
-          <View style={styles.profileInfo}>
-            {userProfile?.isVerified ? (
-              <>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}>
+            {statusBanner ? (
+              <View style={styles.bannerSpacing}>
+                <AccountBanner
+                  type={statusBanner.type}
+                  message={statusBanner.message}
+                  palette={palette}
+                />
+              </View>
+            ) : null}
+
+            {/* B. USER PROFILE CARD */}
+            <TouchableOpacity
+              style={[
+                styles.profileCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+              onPress={() => (userProfile ? setRoute('edit_profile') : handleOpenAuth())}
+              activeOpacity={0.8}
+              accessibilityRole="button">
+              <View style={[styles.avatarCircle, { backgroundColor: avatarBg }]}>
+                {userProfile?.avatarUrl ? (
+                  <Image source={{ uri: userProfile.avatarUrl }} style={styles.avatarImage} />
+                ) : userProfile ? (
+                  <Text style={styles.avatarInitials}>{initials}</Text>
+                ) : (
+                  <Ionicons name="person" size={26} color="#FFFFFF" />
+                )}
+              </View>
+
+              <View style={styles.profileInfo}>
                 <View style={styles.nameRow}>
-                  <Text style={styles.userName}>{userProfile.name}</Text>
-                  <View style={styles.verifiedTag}>
-                    <Ionicons name="shield-checkmark" size={12} color="#10B981" />
-                    <Text style={styles.verifiedTagText}>{isTelugu ? 'ధృవీకరించబడింది' : 'Verified'}</Text>
-                  </View>
+                  <Text
+                    style={[styles.userName, { color: palette.textPrimary }]}
+                    numberOfLines={1}>
+                    {userProfile ? userProfile.name : isTelugu ? 'గెస్ట్ రీడర్' : 'Guest Reader'}
+                  </Text>
+                  {backendVerified ? (
+                    <View style={styles.verifiedBadge}>
+                      <Ionicons name="checkmark-circle" size={14} color="#10B981" />
+                      <Text style={styles.verifiedBadgeText}>
+                        {isTelugu ? 'ధృవీకరించబడింది' : 'Verified'}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
-                <Text style={styles.userPhone}>+91 {userProfile.mobile}</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.userName}>{isTelugu ? 'ఖాతాను నమోదు చేయండి' : 'Setup Account'}</Text>
-                <Text style={styles.userEmail}>
-                  {isTelugu ? 'మొబైల్ ID తో లాగిన్ అవ్వండి' : 'Sign in with Mobile ID'}
+
+                <Text style={[styles.userSubtitle, { color: palette.textMuted }]} numberOfLines={1}>
+                  {userProfile
+                    ? backendVerified
+                      ? `+91 ${userProfile.mobile} • ${isTelugu ? 'ధృవీకృత ఖాతా' : 'Verified Account'}`
+                      : `+91 ${userProfile.mobile} • ${
+                          isTelugu ? 'స్థానిక ఖాతా' : 'Device Profile'
+                        }`
+                    : isTelugu
+                    ? 'మీ ఖాతాను సైన్ ఇన్ చేయడానికి నొక్కండి'
+                    : 'Tap to sign in or customize profile'}
                 </Text>
-              </>
-            )}
-          </View>
-
-          <TouchableOpacity style={styles.editButton} onPress={handleOpenAuth}>
-            {userProfile?.isVerified ? (
-              <Ionicons name="pencil" size={18} color="#A1A1AA" />
-            ) : (
-              <View style={styles.loginPill}>
-                <Text style={styles.loginPillText}>{isTelugu ? 'లాగిన్' : 'Sign In'}</Text>
-                <Ionicons name="arrow-forward" size={13} color="#FFFFFF" />
               </View>
-            )}
-          </TouchableOpacity>
-        </View>
 
-        {/* 3. MY SUBMISSIONS / REPORTER ROW */}
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() =>
-            Alert.alert(
-              isTelugu ? 'రిపోర్టర్ పోర్టల్' : 'Reporter Portal',
-              isTelugu
-                ? 'మీ వార్తా కథనాలు మరియు సమర్పణలు ఇక్కడ కనిపిస్తాయి.'
-                : 'Your verified news submissions will be listed here.'
-            )
-          }>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="newspaper-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.mySubmissions}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#52525B" />
-        </TouchableOpacity>
+              <View style={styles.editIconPill}>
+                <Ionicons
+                  name={userProfile ? 'create-outline' : 'log-in-outline'}
+                  size={20}
+                  color={palette.accent}
+                />
+              </View>
+            </TouchableOpacity>
 
-        {/* 4. SAVED SECTION */}
-        <View style={styles.sectionDivider}>
-          <Text style={styles.sectionLabel}>{t.savedSection}</Text>
-        </View>
-
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() =>
-            Alert.alert(
-              t.savedBookmarks,
-              isTelugu
-                ? `మీరు ${bookmarkCount} కథనాలను సేవ్ చేశారు.`
-                : `You have ${bookmarkCount} saved stories.`
-            )
-          }>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="bookmark-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.savedBookmarks}</Text>
-          </View>
-          <View style={styles.readingOptions}>
-            {bookmarkCount > 0 && <Text style={styles.countBadge}>{bookmarkCount}</Text>}
-            <Ionicons name="chevron-forward" size={18} color="#52525B" />
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() =>
-            Alert.alert(t.savedShorts, isTelugu ? 'సేవ్ చేసిన వీడియో షార్ట్స్' : 'Saved video shorts list')
-          }>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="play-circle-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.savedShorts}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#52525B" />
-        </TouchableOpacity>
-
-        {/* 5. PREFERENCES SECTION */}
-        <View style={styles.sectionDivider}>
-          <Text style={styles.sectionLabel}>{t.preferencesSection}</Text>
-        </View>
-
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() =>
-            Alert.alert(t.feedAndContent, isTelugu ? 'కేటగిరీలు మరియు ప్రాంతం' : 'Select categories and location')
-          }>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="options-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.feedAndContent}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#52525B" />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() =>
-            Alert.alert(t.readingFontSize, isTelugu ? 'అక్షర పరిమాణాన్ని మార్చండి' : 'Adjust reading font size')
-          }>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="book-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.readingFontSize}</Text>
-          </View>
-          <View style={styles.readingOptions}>
-            <Text style={styles.readingAa}>Aa</Text>
-            <View style={styles.circleIndicator} />
-            <Ionicons name="chevron-forward" size={18} color="#52525B" />
-          </View>
-        </TouchableOpacity>
-
-        {/* 6. MORE SECTION */}
-        <View style={styles.sectionDivider}>
-          <Text style={styles.sectionLabel}>{t.moreSection}</Text>
-        </View>
-
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() => Linking.openURL('https://ntodaynews.com/privacy_policy')}>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="lock-closed-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.privacySafety}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#52525B" />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() => Linking.openURL('https://youtube.com/@ntodaynews')}>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="heart-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.followUs}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#52525B" />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.menuRow}
-          onPress={() =>
-            Alert.alert(
-              t.myFeedback,
-              isTelugu ? 'సూచనలను editor@ntodaynews.com కు పంపండి' : 'Send feedback to editor@ntodaynews.com'
-            )
-          }>
-          <View style={styles.menuRowLeft}>
-            <Ionicons name="chatbubble-ellipses-outline" size={20} color="#A1A1AA" />
-            <Text style={styles.menuRowText}>{t.myFeedback}</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#52525B" />
-        </TouchableOpacity>
-
-        {/* LOGOUT / SWITCH ACCOUNT IF VERIFIED */}
-        {userProfile?.isVerified && (
-          <TouchableOpacity style={[styles.menuRow, { marginTop: 12 }]} onPress={handleLogout}>
-            <View style={styles.menuRowLeft}>
-              <Ionicons name="log-out-outline" size={20} color="#EF4444" />
-              <Text style={[styles.menuRowText, { color: '#EF4444' }]}>
-                {isTelugu ? 'లాగ్ అవుట్ (ఖాతా మార్చండి)' : 'Log Out (Switch Account)'}
-              </Text>
+            {/* D. MY NEWS ACTIVITY */}
+            <AccountSectionLabel label={t.myActivitySection} palette={palette} />
+            <View
+              style={[
+                styles.sectionCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}>
+              <AccountMenuRow
+                icon="newspaper-outline"
+                label={t.mySubmissions}
+                subtitle={isTelugu ? 'వార్తా నివేదికలు & స్థితి' : 'News tips & report status'}
+                onPress={() => setRoute('my_submissions')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="time-outline"
+                label={t.readingHistory}
+                badgeText={counts.history > 0 ? String(counts.history) : undefined}
+                onPress={() => setRoute('reading_history')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="bookmark-outline"
+                label={t.savedBookmarks}
+                badgeText={counts.bookmarks > 0 ? String(counts.bookmarks) : undefined}
+                onPress={() => setRoute('bookmarks')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="film-outline"
+                label={t.savedShorts}
+                badgeText={counts.savedShorts > 0 ? String(counts.savedShorts) : undefined}
+                onPress={() => setRoute('saved_shorts')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="chatbubble-outline"
+                label={t.myComments}
+                badgeText={counts.comments > 0 ? String(counts.comments) : undefined}
+                onPress={() => setRoute('my_comments')}
+                palette={palette}
+              />
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#52525B" />
-          </TouchableOpacity>
-        )}
-      </ScrollView>
 
-      {/* 7. INTERACTIVE USER ONBOARDING MODAL (MOBILE ID -> OTP -> NAME -> DATABASE) */}
+            {/* E. MY PREFERENCES */}
+            <AccountSectionLabel label={t.preferencesSection} palette={palette} />
+            <View
+              style={[
+                styles.sectionCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}>
+              <AccountMenuRow
+                icon="options-outline"
+                label={t.feedAndContent}
+                subtitle={`${preferences.feed.locations.length} ${
+                  isTelugu ? 'ప్రాంతాలు' : 'regions'
+                } • ${preferences.feed.categories.length} ${isTelugu ? 'వర్గాలు' : 'topics'}`}
+                onPress={() => setRoute('feed_content')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="language-outline"
+                label={t.languagePref}
+                rightText={language === 'te' ? 'తెలుగు' : 'English'}
+                onPress={() => setRoute('language')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="notifications-outline"
+                label={t.notificationsPref}
+                rightText={
+                  preferences.notifications.masterEnabled
+                    ? isTelugu
+                      ? 'ఆన్'
+                      : 'On'
+                    : isTelugu
+                    ? 'ఆఫ్'
+                    : 'Off'
+                }
+                onPress={() => setRoute('notifications')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="text-outline"
+                label={t.readingFontSize}
+                rightText={fontSizeLabel}
+                onPress={() => setRoute('font_size')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="contrast-outline"
+                label={t.appearancePref}
+                rightText={appearanceLabel}
+                onPress={() => setRoute('appearance')}
+                palette={palette}
+              />
+            </View>
+
+            {/* F & G & H. PRIVACY, FOLLOW US & MY FEEDBACK */}
+            <AccountSectionLabel label={t.moreSection} palette={palette} />
+            <View
+              style={[
+                styles.sectionCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}>
+              <AccountMenuRow
+                icon="shield-checkmark-outline"
+                label={t.privacySafety}
+                onPress={() => setRoute('privacy_safety')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="share-social-outline"
+                label={t.followUs}
+                onPress={() => setRoute('follow_us')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="chatbubble-ellipses-outline"
+                label={t.myFeedback}
+                subtitle={isTelugu ? 'సూచనలు, లోపాలు & అభిప్రాయం' : 'Share suggestions or report issues'}
+                onPress={() => setRoute('feedback')}
+                palette={palette}
+              />
+            </View>
+
+            {/* ACCOUNT SESSION ACTION */}
+            <View
+              style={[
+                styles.sectionCard,
+                { backgroundColor: palette.surface, borderColor: palette.border, marginTop: 18 },
+              ]}>
+              {userProfile ? (
+                <AccountMenuRow
+                  icon="log-out-outline"
+                  label={isTelugu ? 'లాగ్ అవుట్ (ఖాతా మార్చండి)' : 'Log Out / Switch Account'}
+                  danger
+                  onPress={handleLogout}
+                  palette={palette}
+                />
+              ) : (
+                <AccountMenuRow
+                  icon="log-in-outline"
+                  label={isTelugu ? 'మొబైల్ నంబర్‌తో సైన్ ఇన్' : 'Sign In with Mobile Number'}
+                  onPress={handleOpenAuth}
+                  palette={palette}
+                />
+              )}
+            </View>
+          </ScrollView>
+        </>
+      )}
+
+      {/* Article Reader Modal triggered from History / Bookmarks / Comments */}
+      {activeArticle ? (
+        <FullArticleModal
+          visible={Boolean(activeArticle)}
+          article={activeArticle}
+          isTelugu={isTelugu}
+          onClose={() => {
+            setActiveArticle(null);
+            refreshCounts();
+          }}
+          isBookmarked={bookmarkedIds.includes(activeArticle.id)}
+          onBookmarkChange={() => handleToggleBookmark(activeArticle.id)}
+        />
+      ) : null}
+
+      {resolvingArticle ? (
+        <View style={styles.resolvingOverlay}>
+          <ActivityIndicator size="large" color={palette.accent} />
+        </View>
+      ) : null}
+
+      {/* MOBILE AUTHENTICATION MODAL (MOBILE -> OTP -> NAME) */}
       <Modal
         visible={showAuthModal}
         animationType="slide"
         transparent
         onRequestClose={() => setShowAuthModal(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.authModalCard}>
-            {/* Modal Header */}
+          <View
+            style={[
+              styles.authModalCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}>
             <View style={styles.authModalHeader}>
               <View style={styles.authModalHeaderLeft}>
                 <View style={styles.authStepBadge}>
@@ -373,7 +790,7 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                     {step === 'mobile' ? '1 / 3' : step === 'otp' ? '2 / 3' : '3 / 3'}
                   </Text>
                 </View>
-                <Text style={styles.authModalTitle}>
+                <Text style={[styles.authModalTitle, { color: palette.textPrimary }]}>
                   {step === 'mobile'
                     ? isTelugu
                       ? 'మొబైల్ ID నమోదు'
@@ -390,27 +807,39 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
               <TouchableOpacity
                 onPress={() => setShowAuthModal(false)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                <Ionicons name="close" size={22} color="#A1A1AA" />
+                <Ionicons name="close" size={22} color={palette.textMuted} />
               </TouchableOpacity>
             </View>
 
-            {/* STEP 1: MOBILE NUMBER PROMPT */}
             {step === 'mobile' && (
               <View style={styles.authStepBody}>
-                <Text style={styles.authSubtitle}>
+                <Text style={[styles.authSubtitle, { color: palette.textMuted }]}>
                   {isTelugu
                     ? 'NTODAY న్యూస్ లో లాగిన్ అవ్వడానికి మీ 10-అంకెల మొబైల్ నంబర్ నమోదు చేయండి.'
-                    : 'Enter your 10-digit mobile number to sign in or create your profile.'}
+                    : 'Enter your 10-digit mobile number to sign in or set up your profile.'}
                 </Text>
 
                 <View style={styles.inputRow}>
-                  <View style={styles.countryCodeBox}>
-                    <Text style={styles.countryCodeText}>🇮🇳 +91</Text>
+                  <View
+                    style={[
+                      styles.countryCodeBox,
+                      { backgroundColor: palette.surfaceElevated, borderColor: palette.border },
+                    ]}>
+                    <Text style={[styles.countryCodeText, { color: palette.textPrimary }]}>
+                      🇮🇳 +91
+                    </Text>
                   </View>
                   <TextInput
-                    style={styles.mobileInput}
+                    style={[
+                      styles.mobileInput,
+                      {
+                        backgroundColor: palette.inputBackground,
+                        borderColor: palette.border,
+                        color: palette.textPrimary,
+                      },
+                    ]}
                     placeholder="9876543210"
-                    placeholderTextColor="#52525B"
+                    placeholderTextColor={palette.textMuted}
                     keyboardType="phone-pad"
                     maxLength={10}
                     value={mobileNumber}
@@ -420,10 +849,10 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.primaryActionBtn, loading && styles.btnDisabled]}
+                  style={[styles.primaryActionBtn, authLoading && styles.btnDisabled]}
                   onPress={handleSendOtp}
-                  disabled={loading}>
-                  {loading ? (
+                  disabled={authLoading}>
+                  {authLoading ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <>
@@ -437,36 +866,44 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
               </View>
             )}
 
-            {/* STEP 2: OTP VERIFICATION */}
             {step === 'otp' && (
               <View style={styles.authStepBody}>
-                <Text style={styles.authSubtitle}>
+                <Text style={[styles.authSubtitle, { color: palette.textMuted }]}>
                   {isTelugu
-                    ? `+91 ${mobileNumber} కు పంపిన 6-అంకెల ధృవీకరణ కోడ్‌ను నమోదు చేయండి.`
-                    : `Enter the 6-digit verification code sent to +91 ${mobileNumber}.`}
+                    ? `+91 ${mobileNumber} కు పంపిన 6-అంకెల కోడ్‌ను నమోదు చేయండి.`
+                    : `Enter the 6-digit verification code for +91 ${mobileNumber}.`}
                 </Text>
 
-                {/* Instant Demo OTP Banner for Reviewers & Quick Testing */}
                 {demoOtp ? (
                   <View style={styles.demoOtpBanner}>
                     <View style={styles.demoOtpLeft}>
                       <Ionicons name="key" size={16} color="#F59E0B" />
                       <Text style={styles.demoOtpText}>
-                        {isTelugu ? 'డెమో OTP కోడ్:' : 'Demo OTP Code:'} <Text style={styles.demoOtpCode}>{demoOtp}</Text>
+                        {isTelugu ? 'డెమో OTP:' : 'Demo OTP:'}{' '}
+                        <Text style={styles.demoOtpCode}>{demoOtp}</Text>
                       </Text>
                     </View>
                     <TouchableOpacity
                       style={styles.autoFillPill}
                       onPress={() => setOtpCode(demoOtp)}>
-                      <Text style={styles.autoFillText}>{isTelugu ? 'ఆటో-ఫిల్' : 'Auto Fill'}</Text>
+                      <Text style={styles.autoFillText}>
+                        {isTelugu ? 'ఆటో-ఫిల్' : 'Auto Fill'}
+                      </Text>
                     </TouchableOpacity>
                   </View>
                 ) : null}
 
                 <TextInput
-                  style={styles.otpInput}
+                  style={[
+                    styles.otpInput,
+                    {
+                      backgroundColor: palette.inputBackground,
+                      borderColor: palette.border,
+                      color: palette.textPrimary,
+                    },
+                  ]}
                   placeholder="1 2 3 4 5 6"
-                  placeholderTextColor="#52525B"
+                  placeholderTextColor={palette.textMuted}
                   keyboardType="number-pad"
                   maxLength={6}
                   value={otpCode}
@@ -476,23 +913,25 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
 
                 <View style={styles.resendRow}>
                   {resendTimer > 0 ? (
-                    <Text style={styles.resendTimerText}>
-                      {isTelugu ? `మళ్లీ పంపడానికి ${resendTimer} సెకన్లు వేచి ఉండండి` : `Resend in ${resendTimer}s`}
+                    <Text style={[styles.resendTimerText, { color: palette.textMuted }]}>
+                      {isTelugu
+                        ? `మళ్లీ పంపడానికి ${resendTimer} సెకన్లు`
+                        : `Resend in ${resendTimer}s`}
                     </Text>
                   ) : (
-                    <TouchableOpacity onPress={handleSendOtp} disabled={loading}>
+                    <TouchableOpacity onPress={handleSendOtp} disabled={authLoading}>
                       <Text style={styles.resendActiveText}>
-                        {isTelugu ? 'OTP మళ్లీ పంపండి (Resend OTP)' : 'Resend OTP Code'}
+                        {isTelugu ? 'OTP మళ్లీ పంపండి' : 'Resend OTP Code'}
                       </Text>
                     </TouchableOpacity>
                   )}
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.primaryActionBtn, loading && styles.btnDisabled]}
+                  style={[styles.primaryActionBtn, authLoading && styles.btnDisabled]}
                   onPress={handleVerifyOtp}
-                  disabled={loading}>
-                  {loading ? (
+                  disabled={authLoading}>
+                  {authLoading ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <>
@@ -505,30 +944,40 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 </TouchableOpacity>
 
                 <TouchableOpacity style={styles.backStepBtn} onPress={() => setStep('mobile')}>
-                  <Text style={styles.backStepText}>
+                  <Text style={[styles.backStepText, { color: palette.textMuted }]}>
                     {isTelugu ? 'మొబైల్ నంబర్ మార్చండి' : 'Change Mobile Number'}
                   </Text>
                 </TouchableOpacity>
               </View>
             )}
 
-            {/* STEP 3: USER DETAILS (NAME) */}
             {step === 'name' && (
               <View style={styles.authStepBody}>
-                <Text style={styles.authSubtitle}>
+                <Text style={[styles.authSubtitle, { color: palette.textMuted }]}>
                   {isTelugu
                     ? 'మీ ప్రొఫైల్ మరియు వ్యాఖ్యల కోసం మీ పూర్తి పేరును నమోదు చేయండి.'
-                    : 'Enter your full name to complete your profile setup.'}
+                    : 'Enter your full name to complete your profile.'}
                 </Text>
 
                 <View style={styles.inputRow}>
-                  <View style={styles.countryCodeBox}>
-                    <Ionicons name="person" size={18} color="#A1A1AA" />
+                  <View
+                    style={[
+                      styles.countryCodeBox,
+                      { backgroundColor: palette.surfaceElevated, borderColor: palette.border },
+                    ]}>
+                    <Ionicons name="person" size={18} color={palette.textMuted} />
                   </View>
                   <TextInput
-                    style={styles.mobileInput}
-                    placeholder={isTelugu ? 'మీ పేరు (ఉదా: చంద్రశేఖర్)' : 'Your Name (e.g. Srinivas)'}
-                    placeholderTextColor="#52525B"
+                    style={[
+                      styles.mobileInput,
+                      {
+                        backgroundColor: palette.inputBackground,
+                        borderColor: palette.border,
+                        color: palette.textPrimary,
+                      },
+                    ]}
+                    placeholder={isTelugu ? 'మీ పూర్తి పేరు' : 'Your Full Name'}
+                    placeholderTextColor={palette.textMuted}
                     value={userName}
                     onChangeText={setUserName}
                     autoFocus
@@ -536,17 +985,17 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.primaryActionBtn, loading && styles.btnDisabled]}
+                  style={[styles.primaryActionBtn, authLoading && styles.btnDisabled]}
                   onPress={handleSaveUserDetails}
-                  disabled={loading}>
-                  {loading ? (
+                  disabled={authLoading}>
+                  {authLoading ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <>
                       <Text style={styles.primaryActionBtnText}>
-                        {isTelugu ? 'పూర్తి చేయండి (డేటాబేస్ లో సేవ్)' : 'Save to Database'}
+                        {isTelugu ? 'ప్రొఫైల్ సేవ్ చేయండి' : 'Save & Continue'}
                       </Text>
-                      <Ionicons name="cloud-upload" size={17} color="#FFFFFF" />
+                      <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
                     </>
                   )}
                 </TouchableOpacity>
@@ -562,7 +1011,6 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#121214',
   },
   header: {
     flexDirection: 'row',
@@ -570,57 +1018,68 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingBottom: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#27272a',
+    paddingTop: 4,
+    borderBottomWidth: 1,
   },
-  backButton: {
-    padding: 6,
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   headerTitle: {
-    color: '#FFFFFF',
     fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  langQuickPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  langQuickText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '800',
   },
+  scroll: {
+    flex: 1,
+  },
   scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 16,
     paddingBottom: 40,
+  },
+  bannerSpacing: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
   },
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 24,
+    marginHorizontal: 16,
+    marginTop: 16,
+    marginBottom: 8,
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
     gap: 14,
-    backgroundColor: '#18181B',
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 0.8,
-    borderColor: '#27272A',
   },
   avatarCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#27272a',
-    alignItems: 'center',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     justifyContent: 'center',
-    position: 'relative',
-  },
-  avatarVerified: {
-    backgroundColor: '#E50914',
-  },
-  verifiedBadgeDot: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#10B981',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#18181B',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 56,
+    height: 56,
+  },
+  avatarInitials: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '800',
   },
   profileInfo: {
     flex: 1,
@@ -628,124 +1087,70 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
+    gap: 8,
+    marginBottom: 4,
   },
   userName: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 17.5,
+    fontWeight: '700',
+    flexShrink: 1,
   },
-  userPhone: {
-    color: '#A1A1AA',
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  userEmail: {
-    color: '#71717A',
-    fontSize: 12,
-  },
-  verifiedTag: {
+  verifiedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-    paddingHorizontal: 6,
+    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: 8,
     gap: 3,
   },
-  verifiedTagText: {
+  verifiedBadgeText: {
     color: '#10B981',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  editButton: {
-    padding: 6,
-  },
-  loginPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#E50914',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    gap: 4,
-  },
-  loginPillText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  sectionDivider: {
-    marginTop: 22,
-    marginBottom: 8,
-  },
-  sectionLabel: {
-    color: '#71717A',
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  menuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#1f1f23',
-  },
-  menuRowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  menuRowText: {
-    color: '#F4F4F5',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  readingOptions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  readingAa: {
-    color: '#71717A',
-    fontSize: 13,
     fontWeight: '700',
   },
-  circleIndicator: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    borderColor: '#71717A',
+  userSubtitle: {
+    fontSize: 13,
   },
-  countBadge: {
-    color: '#E50914',
-    fontSize: 12,
-    fontWeight: '800',
+  editIconPill: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(229, 9, 20, 0.12)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  // Modal Styles
+  sectionCard: {
+    marginHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  resolvingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.75)',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
+    padding: 20,
   },
   authModalCard: {
-    backgroundColor: '#18181B',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 22,
-    paddingTop: 20,
-    paddingBottom: 40,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#27272A',
+    padding: 20,
   },
   authModalHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 16,
   },
   authModalHeaderLeft: {
@@ -754,85 +1159,69 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   authStepBadge: {
-    backgroundColor: 'rgba(229, 9, 20, 0.2)',
+    backgroundColor: 'rgba(229, 9, 20, 0.16)',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
   },
   authStepBadgeText: {
     color: '#E50914',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
   },
   authModalTitle: {
-    color: '#FFFFFF',
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   authStepBody: {
-    marginTop: 4,
+    gap: 14,
   },
   authSubtitle: {
-    color: '#A1A1AA',
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 18,
+    fontSize: 13.5,
+    lineHeight: 20,
   },
   inputRow: {
     flexDirection: 'row',
+    gap: 10,
     alignItems: 'center',
-    backgroundColor: '#09090B',
-    borderWidth: 1.2,
-    borderColor: '#3F3F46',
-    borderRadius: 12,
-    overflow: 'hidden',
-    marginBottom: 18,
   },
   countryCodeBox: {
+    borderWidth: 1,
+    borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 14,
-    backgroundColor: '#1E1E24',
-    borderRightWidth: 1,
-    borderRightColor: '#27272A',
+    height: 48,
+    justifyContent: 'center',
   },
   countryCodeText: {
-    color: '#FFFFFF',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   mobileInput: {
     flex: 1,
+    borderWidth: 1,
+    borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 14,
-    color: '#FFFFFF',
+    height: 48,
     fontSize: 16,
-    fontWeight: '600',
   },
   otpInput: {
-    backgroundColor: '#09090B',
-    borderWidth: 1.5,
-    borderColor: '#E50914',
+    borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 16,
-    paddingVertical: 14,
-    color: '#FFFFFF',
+    height: 52,
     fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: 6,
+    fontWeight: '700',
     textAlign: 'center',
-    marginBottom: 14,
+    letterSpacing: 6,
   },
   demoOtpBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: 'rgba(245, 158, 11, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.3)',
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    marginBottom: 14,
   },
   demoOtpLeft: {
     flexDirection: 'row',
@@ -840,34 +1229,30 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   demoOtpText: {
-    color: '#D4D4D8',
-    fontSize: 12,
+    color: '#F59E0B',
+    fontSize: 13,
     fontWeight: '600',
   },
   demoOtpCode: {
-    color: '#F59E0B',
-    fontSize: 13,
     fontWeight: '800',
     letterSpacing: 1,
   },
   autoFillPill: {
     backgroundColor: '#F59E0B',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
   autoFillText: {
     color: '#000000',
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '700',
   },
   resendRow: {
     alignItems: 'center',
-    marginBottom: 16,
   },
   resendTimerText: {
-    color: '#71717A',
-    fontSize: 12,
+    fontSize: 12.5,
   },
   resendActiveText: {
     color: '#E50914',
@@ -875,30 +1260,28 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   primaryActionBtn: {
+    backgroundColor: '#E50914',
+    borderRadius: 12,
+    height: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#E50914',
-    paddingVertical: 14,
-    borderRadius: 12,
     gap: 8,
   },
   btnDisabled: {
-    opacity: 0.6,
+    opacity: 0.65,
   },
   primaryActionBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   backStepBtn: {
     alignItems: 'center',
-    paddingVertical: 12,
-    marginTop: 4,
+    paddingVertical: 6,
   },
   backStepText: {
-    color: '#A1A1AA',
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '600',
   },
 });

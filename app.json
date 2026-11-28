@@ -33,31 +33,31 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#020D23",
+          "backgroundColor": "#0E3C8C",
           "image": "./assets/splash.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
+          "imageWidth": 288,
+          "resizeMode": "cover",
           "dark": {
-            "backgroundColor": "#020D23",
+            "backgroundColor": "#0E3C8C",
             "image": "./assets/splash.png"
           },
           "android": {
-            "backgroundColor": "#020D23",
-            "image": "./assets/images/ntoday-official-logo.png",
-            "imageWidth": 200,
-            "resizeMode": "contain",
+            "backgroundColor": "#0E3C8C",
+            "image": "./assets/splash.png",
+            "imageWidth": 288,
+            "resizeMode": "cover",
             "dark": {
-              "backgroundColor": "#020D23",
-              "image": "./assets/images/ntoday-official-logo.png"
+              "backgroundColor": "#0E3C8C",
+              "image": "./assets/splash.png"
             }
           },
           "ios": {
-            "backgroundColor": "#020D23",
+            "backgroundColor": "#0E3C8C",
             "image": "./assets/splash.png",
-            "resizeMode": "contain",
+            "resizeMode": "cover",
             "enableFullScreenImage_legacy": true,
             "dark": {
-              "backgroundColor": "#020D23",
+              "backgroundColor": "#0E3C8C",
               "image": "./assets/splash.png"
             }
           }

@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { PreferencesProvider } from '@/context/PreferencesContext';
 import { LaunchSplashOverlay } from '@/components/LaunchSplashOverlay';
+import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -77,6 +78,7 @@ export default function RootLayout() {
               ) : (
                 <View style={{ flex: 1, backgroundColor: '#0E3C8C' }} />
               )}
+              {assetsReady ? <AppUpdateBanner /> : null}
               <LaunchSplashOverlay
                 readyToStartTimer={assetsReady}
                 onImageReady={() => setSplashImageReady(true)}

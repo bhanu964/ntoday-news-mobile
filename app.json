@@ -79,6 +79,12 @@
         "projectId": "38e2117d-ba99-471a-a477-8fd598a9acea"
       }
     },
-    "owner": "bhanu_cheg"
+    "owner": "bhanu_cheg",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/38e2117d-ba99-471a-a477-8fd598a9acea"
+    }
   }
 }

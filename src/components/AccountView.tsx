@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StorageService } from '@/services/storageService';
 import { AuthService } from '@/services/authService';
 import { AccountService } from '@/services/accountService';
+import { AppUpdateSnapshot, AppUpdatesService } from '@/services/appUpdatesService';
 import { ArticlesService } from '@/services/articlesService';
 import { isSupabaseReady } from '@/services/supabaseClient';
 import { NewsArticle } from '@/types/news';
@@ -116,6 +117,51 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
   const [demoOtp, setDemoOtp] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(30);
+  const [updateSnapshot, setUpdateSnapshot] = useState<AppUpdateSnapshot>(() =>
+    AppUpdatesService.getSnapshot()
+  );
+
+  useEffect(() => {
+    return AppUpdatesService.subscribe(setUpdateSnapshot);
+  }, []);
+
+  const handleCheckAppUpdate = async () => {
+    if (updateSnapshot.status === 'ready') {
+      await AppUpdatesService.applyUpdateNow();
+      return;
+    }
+
+    const res = await AppUpdatesService.checkForUpdate({ silent: false });
+    if (res.status === 'ready') {
+      setStatusBanner({
+        type: 'success',
+        message: isTelugu
+          ? 'కొత్త అప్‌డేట్ డౌన్‌లోడ్ అయింది! దరఖాస్తు చేయడానికి మళ్లీ "అప్‌డేట్" నొక్కండి.'
+          : 'New update downloaded! Tap App Updates again to restart and apply.',
+      });
+    } else if (res.status === 'up_to_date') {
+      setStatusBanner({
+        type: 'info',
+        message: isTelugu
+          ? `మీ యాప్ తాజా వెర్షన్‌లో ఉంది (v${res.appVersion}).`
+          : `You are already on the latest version (v${res.appVersion}).`,
+      });
+    } else if (res.status === 'unsupported') {
+      setStatusBanner({
+        type: 'info',
+        message: isTelugu
+          ? 'ఇన్‌స్టాల్ చేసిన APK/యాప్ వెర్షన్‌లో మాత్రమే యాప్ అప్‌డేట్ తనిఖీ పనిచేస్తుంది.'
+          : 'OTA update checks run in installed Android/iOS app builds (Expo Go / Web reload directly).',
+      });
+    } else if (res.status === 'error') {
+      setStatusBanner({
+        type: 'error',
+        message:
+          res.errorMessage ||
+          (isTelugu ? 'అప్‌డేట్ తనిఖీ విఫలమైంది.' : 'Unable to check for updates.'),
+      });
+    }
+  };
 
   const refreshCounts = useCallback(async () => {
     const [bms, hist, shorts, cmts] = await Promise.all([
@@ -719,6 +765,31 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 label={t.myFeedback}
                 subtitle={isTelugu ? 'సూచనలు, లోపాలు & అభిప్రాయం' : 'Share suggestions or report issues'}
                 onPress={() => setRoute('feedback')}
+                palette={palette}
+              />
+              <AccountMenuRow
+                icon="cloud-download-outline"
+                label={isTelugu ? 'యాప్ అప్‌డేట్‌లు' : 'App Updates'}
+                subtitle={
+                  updateSnapshot.status === 'ready'
+                    ? isTelugu
+                      ? 'అప్‌డేట్ సిద్ధంగా ఉంది — రీస్టార్ట్ చేయడానికి నొక్కండి'
+                      : 'Update downloaded — tap to restart & apply'
+                    : updateSnapshot.status === 'checking' || updateSnapshot.status === 'downloading'
+                    ? isTelugu
+                      ? 'తనిఖీ చేస్తోంది...'
+                      : 'Checking for updates...'
+                    : `${isTelugu ? 'తాజా వెర్షన్ కోసం తనిఖీ చేయండి' : 'Check for updates'} (${updateSnapshot.channel})`
+                }
+                badgeText={
+                  updateSnapshot.status === 'ready'
+                    ? isTelugu
+                      ? 'అప్‌డేట్'
+                      : 'Update'
+                    : undefined
+                }
+                rightText={`v${updateSnapshot.appVersion}`}
+                onPress={() => void handleCheckAppUpdate()}
                 palette={palette}
               />
             </View>

@@ -17,7 +17,7 @@
     "android": {
       "package": "com.ntodaynews.app",
       "adaptiveIcon": {
-        "backgroundColor": "#020D23",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png"
       },

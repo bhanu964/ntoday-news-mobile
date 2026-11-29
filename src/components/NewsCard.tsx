@@ -55,13 +55,19 @@ export interface TemplateMetrics {
 }
 
 /**
+ * Semi-rectangular 3:2 hero container ratio (width / height) for feed cards.
+ * Avoids 1:1 square side-cropping of 16:9 photos while keeping bold mobile vertical presence.
+ */
+export const FEED_MEDIA_ASPECT_RATIO = 3 / 2;
+
+/**
  * FIXED TEMPLATE ENGINE:
- * Calculates all layout blocks once per device screen from measured PAGE_HEIGHT.
+ * Calculates all layout blocks once per device screen from measured PAGE_HEIGHT and cardWidth.
  * Every card on that device receives the EXACT same pixel positions.
  */
-export function computeCardTemplate(pageHeight: number): TemplateMetrics {
+export function computeCardTemplate(pageHeight: number, pageWidth?: number): TemplateMetrics {
   const isShortScreen = pageHeight < 660;
-  const photoRatio = isShortScreen ? 0.33 : 0.39;
+  const isVeryShortScreen = pageHeight < 580;
   const headlineFontSize = isShortScreen ? 17.5 : 18.5;
   const headlineLineHeight = isShortScreen ? 24 : 25.5;
   const bodyFontSize = isShortScreen ? 14 : 15;
@@ -69,10 +75,12 @@ export function computeCardTemplate(pageHeight: number): TemplateMetrics {
 
   const topPadding = 8;       // 8px under photo
   const headlineGap = 4;      // 4px between headline and body
-  const metaHeight = 32;      // meta row
-  const actionHeight = 56;    // action bar
 
-  const photoHeight = Math.round(pageHeight * photoRatio);
+  const effectiveCardWidth = pageWidth && pageWidth > 0 ? pageWidth : Math.round(pageHeight * 0.5);
+  const idealSemiRectHeight = Math.round(effectiveCardWidth / FEED_MEDIA_ASPECT_RATIO);
+  const maxPhotoHeight = Math.round(pageHeight * (isVeryShortScreen ? 0.41 : 0.43));
+  const photoHeight = Math.max(150, Math.min(idealSemiRectHeight, maxPhotoHeight));
+  const photoRatio = pageHeight > 0 ? Number((photoHeight / pageHeight).toFixed(4)) : 0.34;
   const headlineBlockHeight = 2 * headlineLineHeight;
   const bodyBlockHeight = 8 * bodyLineHeight;
 
@@ -158,8 +166,8 @@ export function NewsCard({
   const actionBarHeight = 58;
   const bottomReservedHeight = actionBarHeight + actionBarLift + 4;
 
-  // Compute fixed template metrics once from effectiveHeight
-  const template = computeCardTemplate(effectiveHeight);
+  // Compute fixed template metrics once from effectiveHeight and effectiveWidth
+  const template = computeCardTemplate(effectiveHeight, effectiveWidth);
   const {
     photoHeight,
     headlineFontSize,
@@ -507,11 +515,12 @@ export function NewsCard({
       <Pressable
         onPress={onCardPress}
         style={[styles.cardInteractiveBody, { height: effectiveHeight - bottomReservedHeight }]}>
-        {/* 1. UPPER SECTION: FIXED PHOTO/VIDEO (Exact height = photoHeight, full width, cover) */}
+        {/* 1. UPPER SECTION: SEMI-RECTANGULAR 3:2 PHOTO/VIDEO (Full width, resizeMode cover) */}
         <View
           style={[
             styles.mediaContainer,
             {
+              width: effectiveWidth,
               height: photoHeight,
             },
           ]}>

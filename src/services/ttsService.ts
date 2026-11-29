@@ -4,6 +4,8 @@ import type { Voice } from 'expo-speech';
 
 export type TtsSpeechLanguage = 'te' | 'en';
 export type TtsPlaybackStatus = 'idle' | 'preparing' | 'playing' | 'paused' | 'stopped' | 'error';
+export type TtsPlaybackRate = 0.75 | 1 | 1.25 | 1.5 | 2;
+export const TTS_PLAYBACK_RATES: readonly TtsPlaybackRate[] = [1, 1.25, 1.5, 2, 0.75];
 
 export type VoiceAvailabilityNoticeCode =
   | 'missing_telugu_voice'
@@ -49,6 +51,9 @@ export interface TtsPlaybackSnapshot {
   currentChunkIndex: number;
   totalChunks: number;
   progress: number; // 0..1
+  rate: number;
+  elapsedSeconds: number;
+  estimatedTotalSeconds: number;
 }
 
 /**
@@ -63,6 +68,9 @@ export interface ArticleTtsEngine {
   pause(): Promise<void>;
   resume(): Promise<void>;
   stop(): Promise<void>;
+  setRate(rate: number): Promise<void>;
+  skipForward(): Promise<void>;
+  skipBackward(): Promise<void>;
   dispose(): void;
 }
 
@@ -156,7 +164,46 @@ const DEFAULT_SNAPSHOT: TtsPlaybackSnapshot = {
   currentChunkIndex: 0,
   totalChunks: 0,
   progress: 0,
+  rate: 1,
+  elapsedSeconds: 0,
+  estimatedTotalSeconds: 0,
 };
+
+export function formatAudioTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+export function getNextPlaybackRate(current: number): TtsPlaybackRate {
+  const idx = TTS_PLAYBACK_RATES.findIndex((r) => Math.abs(r - current) < 0.05);
+  if (idx === -1) return 1.25;
+  return TTS_PLAYBACK_RATES[(idx + 1) % TTS_PLAYBACK_RATES.length];
+}
+
+export function estimateChunkTimeline(
+  chunks: string[],
+  lang: TtsSpeechLanguage
+): { chunkDurations: number[]; cumulativeStarts: number[]; totalBaseSeconds: number } {
+  const charsPerSecond = lang === 'te' ? 12 : 14;
+  const chunkDurations: number[] = [];
+  const cumulativeStarts: number[] = [];
+  let running = 0;
+
+  for (const chunk of chunks) {
+    cumulativeStarts.push(running);
+    const dur = Math.max(1.5, chunk.length / charsPerSecond);
+    chunkDurations.push(dur);
+    running += dur;
+  }
+
+  return {
+    chunkDurations,
+    cumulativeStarts,
+    totalBaseSeconds: Math.max(1, Math.round(running)),
+  };
+}
 
 function decodeHtmlEntities(input: string): string {
   return input
@@ -316,7 +363,8 @@ export function chunkSpeechSegments(
   maxChunkChars: number
 ): string[] {
   const chunks: string[] = [];
-  const safeLimit = Math.max(180, Math.min(maxChunkChars, 420));
+  // Keep sentence chunks compact so pause/resume and skip forward/back feel responsive
+  const safeLimit = Math.max(140, Math.min(maxChunkChars, 240));
 
   if (cleanTitle) {
     const spokenTitle = ensureTerminalPunctuation(normalizeSpokenTokens(cleanTitle, lang));
@@ -542,6 +590,16 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
 
   private activePrepared: PreparedSpeechData | null = null;
   private activeVoice: SelectedVoiceResolution | null = null;
+  private timeline: { chunkDurations: number[]; cumulativeStarts: number[]; totalBaseSeconds: number } = {
+    chunkDurations: [],
+    cumulativeStarts: [],
+    totalBaseSeconds: 0,
+  };
+  private playbackRate: number = 1;
+  private basePositionSeconds: number = 0;
+  private progressTimer: ReturnType<typeof setInterval> | null = null;
+  private lastTickMs: number = 0;
+
   private sessionToken = 0;
   private stopIntent: 'none' | 'pause' | 'stop' = 'none';
   private appStateSub: { remove: () => void } | null = null;
@@ -566,6 +624,68 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
     }
   };
 
+  private clearProgressTimer() {
+    if (this.progressTimer !== null) {
+      clearInterval(this.progressTimer);
+      this.progressTimer = null;
+    }
+  }
+
+  private computeScaledTiming(): { elapsedSeconds: number; estimatedTotalSeconds: number; progress: number } {
+    const rate = Math.max(0.5, this.playbackRate || 1);
+    const totalBase = this.timeline.totalBaseSeconds;
+    if (totalBase <= 0) {
+      return { elapsedSeconds: 0, estimatedTotalSeconds: 0, progress: 0 };
+    }
+    const estimatedTotalSeconds = Math.max(1, Math.round(totalBase / rate));
+    const progress = Math.max(0, Math.min(1, this.basePositionSeconds / totalBase));
+    const elapsedSeconds = Math.min(
+      estimatedTotalSeconds,
+      Math.max(0, Math.floor(this.basePositionSeconds / rate))
+    );
+    return { elapsedSeconds, estimatedTotalSeconds, progress };
+  }
+
+  private startProgressTimer(token: number) {
+    this.clearProgressTimer();
+    this.lastTickMs = Date.now();
+    this.progressTimer = setInterval(() => {
+      if (token !== this.sessionToken || this.snapshot.status !== 'playing' || !this.activePrepared) {
+        this.clearProgressTimer();
+        return;
+      }
+
+      const now = Date.now();
+      const deltaWallSec = Math.max(0, (now - this.lastTickMs) / 1000);
+      this.lastTickMs = now;
+
+      const idx = Math.min(
+        Math.max(0, this.snapshot.currentChunkIndex),
+        Math.max(0, this.timeline.chunkDurations.length - 1)
+      );
+      const chunkStart = this.timeline.cumulativeStarts[idx] ?? 0;
+      const chunkDur = this.timeline.chunkDurations[idx] ?? 2;
+      const chunkCeiling = Math.max(chunkStart, chunkStart + chunkDur - 0.25);
+
+      this.basePositionSeconds = Math.min(
+        chunkCeiling,
+        this.basePositionSeconds + deltaWallSec * this.playbackRate
+      );
+
+      const timing = this.computeScaledTiming();
+      if (
+        timing.elapsedSeconds !== this.snapshot.elapsedSeconds ||
+        Math.abs(timing.progress - this.snapshot.progress) >= 0.01
+      ) {
+        this.updateSnapshot({
+          elapsedSeconds: timing.elapsedSeconds,
+          estimatedTotalSeconds: timing.estimatedTotalSeconds,
+          progress: timing.progress,
+        });
+      }
+    }, 450);
+  }
+
   private updateSnapshot(patch: Partial<TtsPlaybackSnapshot>) {
     this.snapshot = { ...this.snapshot, ...patch };
     for (const listener of this.listeners) {
@@ -589,6 +709,7 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
     this.ensureAppStateListener();
     const token = ++this.sessionToken;
     this.stopIntent = 'stop';
+    this.clearProgressTimer();
 
     try {
       await Speech.stop();
@@ -601,6 +722,7 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
         ...DEFAULT_SNAPSHOT,
         articleId: input.articleId,
         title: input.title,
+        rate: this.playbackRate,
         status: 'error',
         errorMessage: 'Text-to-Speech is not supported in this browser.',
       });
@@ -617,6 +739,7 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
         ...DEFAULT_SNAPSHOT,
         articleId: input.articleId,
         title: input.title,
+        rate: this.playbackRate,
         status: 'error',
         errorMessage: 'No readable article text available.',
       });
@@ -624,6 +747,10 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
     }
 
     this.activePrepared = prepared;
+    this.timeline = estimateChunkTimeline(prepared.chunks, prepared.detectedLanguage);
+    this.basePositionSeconds = 0;
+    const initialTiming = this.computeScaledTiming();
+
     this.updateSnapshot({
       articleId: input.articleId,
       title: prepared.cleanTitle || input.title,
@@ -637,6 +764,9 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
       currentChunkIndex: 0,
       totalChunks: prepared.chunks.length,
       progress: 0,
+      rate: this.playbackRate,
+      elapsedSeconds: 0,
+      estimatedTotalSeconds: initialTiming.estimatedTotalSeconds,
     });
 
     const voices = await fetchAvailableVoicesSafely();
@@ -656,16 +786,20 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
     this.speakChunk(0, token);
   }
 
-  private speakChunk(chunkIndex: number, token: number) {
+  private speakChunk(chunkIndex: number, token: number, preserveWithinChunk = false) {
     if (token !== this.sessionToken || !this.activePrepared) return;
 
     const chunks = this.activePrepared.chunks;
     if (chunkIndex >= chunks.length) {
+      this.clearProgressTimer();
       this.activePrepared = null;
+      this.basePositionSeconds = this.timeline.totalBaseSeconds;
+      const doneTiming = this.computeScaledTiming();
       this.updateSnapshot({
         status: 'stopped',
         currentChunkIndex: chunks.length,
         progress: 1,
+        elapsedSeconds: doneTiming.estimatedTotalSeconds,
       });
       return;
     }
@@ -675,18 +809,29 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
     const resolution = this.activeVoice;
     const langTag = resolution?.voiceLanguage || this.activePrepared.languageTag;
 
+    if (!preserveWithinChunk) {
+      this.basePositionSeconds = this.timeline.cumulativeStarts[chunkIndex] ?? 0;
+    }
+    const timing = this.computeScaledTiming();
+
     this.updateSnapshot({
       status: 'playing',
       currentChunkIndex: chunkIndex,
       totalChunks: total,
-      progress: total > 0 ? chunkIndex / total : 0,
+      rate: this.playbackRate,
+      progress: timing.progress,
+      elapsedSeconds: timing.elapsedSeconds,
+      estimatedTotalSeconds: timing.estimatedTotalSeconds,
     });
+    this.startProgressTimer(token);
+
+    const engineSpeechRate = Math.max(0.5, Math.min(2.0, 0.96 * this.playbackRate));
 
     try {
       Speech.speak(text, {
         language: langTag,
         voice: resolution?.voiceIdentifier,
-        rate: 0.96,
+        rate: engineSpeechRate,
         pitch: this.activePrepared.targetGender === 'male' ? 0.95 : 1.0,
         volume: 1.0,
         useApplicationAudioSession: false,
@@ -696,6 +841,7 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
         },
         onStopped: () => {
           if (token !== this.sessionToken) return;
+          this.clearProgressTimer();
           if (this.stopIntent === 'pause') {
             this.updateSnapshot({ status: 'paused' });
             return;
@@ -707,6 +853,7 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
         },
         onError: (err: Error) => {
           if (token !== this.sessionToken) return;
+          this.clearProgressTimer();
           this.stopIntent = 'stop';
           this.updateSnapshot({
             status: 'error',
@@ -716,6 +863,7 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
       });
     } catch (err: any) {
       if (token !== this.sessionToken) return;
+      this.clearProgressTimer();
       this.updateSnapshot({
         status: 'error',
         errorMessage: err?.message || 'Unable to start speech engine.',
@@ -726,6 +874,7 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
   async pause(): Promise<void> {
     if (this.snapshot.status !== 'playing') return;
     this.stopIntent = 'pause';
+    this.clearProgressTimer();
     // Using sentence-chunk checkpoint + stop works uniformly on Android, iOS & Web
     try {
       await Speech.stop();
@@ -746,17 +895,136 @@ class ExpoSpeechArticleTtsEngine implements ArticleTtsEngine {
     this.speakChunk(resumeIndex, token);
   }
 
-  async stop(): Promise<void> {
-    this.sessionToken++;
+  async setRate(rate: number): Promise<void> {
+    const safeRate = Math.max(0.5, Math.min(2.0, Number(rate) || 1));
+    this.playbackRate = safeRate;
+
+    const timing = this.computeScaledTiming();
+    if (this.snapshot.status === 'idle' || this.snapshot.status === 'stopped' || !this.activePrepared) {
+      this.updateSnapshot({ rate: safeRate });
+      return;
+    }
+
+    if (this.snapshot.status !== 'playing') {
+      this.updateSnapshot({
+        rate: safeRate,
+        elapsedSeconds: timing.elapsedSeconds,
+        estimatedTotalSeconds: timing.estimatedTotalSeconds,
+        progress: timing.progress,
+      });
+      return;
+    }
+
+    // Restart current chunk immediately at new speed without losing position
+    const token = ++this.sessionToken;
     this.stopIntent = 'stop';
-    this.activePrepared = null;
-    this.activeVoice = null;
+    this.clearProgressTimer();
     try {
       await Speech.stop();
     } catch {
       // Ignore engine stop errors
     }
-    this.updateSnapshot({ ...DEFAULT_SNAPSHOT });
+    if (token !== this.sessionToken || !this.activePrepared) return;
+    this.stopIntent = 'none';
+    this.speakChunk(this.snapshot.currentChunkIndex, token, true);
+  }
+
+  async skipForward(): Promise<void> {
+    if (
+      !this.activePrepared ||
+      this.activePrepared.chunks.length === 0 ||
+      (this.snapshot.status !== 'playing' && this.snapshot.status !== 'paused')
+    ) {
+      return;
+    }
+    const nextIdx = this.snapshot.currentChunkIndex + 1;
+
+    if (nextIdx >= this.activePrepared.chunks.length) {
+      await this.stop();
+      return;
+    }
+
+    const wasPlaying = this.snapshot.status === 'playing';
+    const token = ++this.sessionToken;
+    this.stopIntent = 'stop';
+    this.clearProgressTimer();
+    try {
+      await Speech.stop();
+    } catch {
+      // Ignore stop errors
+    }
+    if (token !== this.sessionToken || !this.activePrepared) return;
+
+    if (wasPlaying) {
+      this.stopIntent = 'none';
+      this.speakChunk(nextIdx, token);
+      return;
+    }
+
+    this.basePositionSeconds = this.timeline.cumulativeStarts[nextIdx] ?? 0;
+    const timing = this.computeScaledTiming();
+    this.stopIntent = 'pause';
+    this.updateSnapshot({
+      status: 'paused',
+      currentChunkIndex: nextIdx,
+      progress: timing.progress,
+      elapsedSeconds: timing.elapsedSeconds,
+      estimatedTotalSeconds: timing.estimatedTotalSeconds,
+    });
+  }
+
+  async skipBackward(): Promise<void> {
+    if (
+      !this.activePrepared ||
+      this.activePrepared.chunks.length === 0 ||
+      (this.snapshot.status !== 'playing' && this.snapshot.status !== 'paused')
+    ) {
+      return;
+    }
+    const targetIdx = Math.max(0, this.snapshot.currentChunkIndex - 1);
+    const wasPlaying = this.snapshot.status === 'playing';
+    const token = ++this.sessionToken;
+    this.stopIntent = 'stop';
+    this.clearProgressTimer();
+    try {
+      await Speech.stop();
+    } catch {
+      // Ignore stop errors
+    }
+    if (token !== this.sessionToken || !this.activePrepared) return;
+
+    if (wasPlaying) {
+      this.stopIntent = 'none';
+      this.speakChunk(targetIdx, token);
+      return;
+    }
+
+    this.basePositionSeconds = this.timeline.cumulativeStarts[targetIdx] ?? 0;
+    const timing = this.computeScaledTiming();
+    this.stopIntent = 'pause';
+    this.updateSnapshot({
+      status: 'paused',
+      currentChunkIndex: targetIdx,
+      progress: timing.progress,
+      elapsedSeconds: timing.elapsedSeconds,
+      estimatedTotalSeconds: timing.estimatedTotalSeconds,
+    });
+  }
+
+  async stop(): Promise<void> {
+    this.sessionToken++;
+    this.stopIntent = 'stop';
+    this.clearProgressTimer();
+    this.activePrepared = null;
+    this.activeVoice = null;
+    this.timeline = { chunkDurations: [], cumulativeStarts: [], totalBaseSeconds: 0 };
+    this.basePositionSeconds = 0;
+    try {
+      await Speech.stop();
+    } catch {
+      // Ignore engine stop errors
+    }
+    this.updateSnapshot({ ...DEFAULT_SNAPSHOT, rate: this.playbackRate });
   }
 
   dispose(): void {

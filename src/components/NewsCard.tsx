@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,9 +8,7 @@ import {
   Image,
   Share,
   Linking,
-  Alert,
   Platform,
-  Modal,
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,7 +19,13 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { MediaViewer } from './MediaViewer';
 import { CommentsModal } from './CommentsModal';
 import { FullArticleModal } from './FullArticleModal';
+import { CardAudioPlayerBar } from './CardAudioPlayerBar';
 import { TranslationService } from '@/services/translationService';
+import {
+  TtsPlaybackSnapshot,
+  TtsService,
+  getNextPlaybackRate,
+} from '@/services/ttsService';
 import { useLanguage } from '@/context/LanguageContext';
 
 export interface TemplateMetrics {
@@ -158,11 +162,10 @@ export function NewsCard({
   const [hasDisliked, setHasDisliked] = useState(article.isDisliked ?? false);
   const [dislikes, setDislikes] = useState(article.dislikesCount || 0);
   const [isBookmarked, setIsBookmarked] = useState(article.isBookmarked ?? false);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(article.audioDurationSeconds);
   const [showCommentsModal, setShowCommentsModal] = useState(false);
-  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showFullArticleModal, setShowFullArticleModal] = useState(false);
+  const [ttsSnapshot, setTtsSnapshot] = useState<TtsPlaybackSnapshot>(() => TtsService.getSnapshot());
+  const prevIsActiveRef = useRef(isActive);
   const [comments, setComments] = useState<NewsComment[]>(article.comments || []);
   const [translatedPatch, setTranslatedPatch] = useState<Partial<NewsArticle> | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
@@ -234,29 +237,28 @@ export function NewsCard({
     sourceName.trim().length > 0
   );
 
-  // Audio countdown simulation
+  // Subscribe only while this card is active or owns the current TTS session
   useEffect(() => {
-    let interval: any;
-    if (isPlayingAudio && secondsLeft > 0) {
-      interval = setInterval(() => {
-        setSecondsLeft((prev) => {
-          if (prev <= 1) {
-            setIsPlayingAudio(false);
-            return article.audioDurationSeconds;
-          }
-          return prev - 1;
-        });
-      }, 1000);
+    if (!isActive && TtsService.getSnapshot().articleId !== article.id) {
+      return;
     }
-    return () => clearInterval(interval);
-  }, [isPlayingAudio, secondsLeft, article.audioDurationSeconds]);
+    const unsubscribe = TtsService.subscribe((snap) => {
+      setTtsSnapshot((prev) => {
+        const relevant = snap.articleId === article.id || prev.articleId === article.id;
+        return relevant ? snap : prev;
+      });
+    });
+    return unsubscribe;
+  }, [isActive, article.id]);
 
-  // Pause audio playback if card is no longer active in the Reels feed
+  // Stop audio playback when user swipes away from the active card
   useEffect(() => {
-    if (!isActive && isPlayingAudio) {
-      setIsPlayingAudio(false);
+    const wasActive = prevIsActiveRef.current;
+    prevIsActiveRef.current = isActive;
+    if (wasActive && !isActive && TtsService.getSnapshot().articleId === article.id) {
+      void TtsService.stop();
     }
-  }, [isActive]);
+  }, [isActive, article.id]);
 
   const handleLike = () => {
     if (onToggleLike) {
@@ -299,18 +301,6 @@ export function NewsCard({
     }
   };
 
-  const handleToggleBookmark = () => {
-    const nextState = !isBookmarked;
-    setIsBookmarked(nextState);
-    onBookmarkChange?.(article.id, nextState);
-    setShowMoreMenu(false);
-    Alert.alert(
-      nextState
-        ? (isTelugu ? 'బుక్‌మార్క్‌లలో సేవ్ చేయబడింది' : 'Saved to Bookmarks')
-        : (isTelugu ? 'బుక్‌మార్క్‌ల నుండి తొలగించబడింది' : 'Removed from Bookmarks')
-    );
-  };
-
   const getShareUrl = () => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
       return `${window.location.origin}/news/${article.id}`;
@@ -343,9 +333,59 @@ export function NewsCard({
     });
   };
 
-  const toggleAudio = () => {
-    setIsPlayingAudio(!isPlayingAudio);
-    setShowMoreMenu(false);
+  const isCardAudioVisible =
+    ttsSnapshot.articleId === article.id &&
+    ttsSnapshot.status !== 'idle' &&
+    ttsSnapshot.status !== 'stopped';
+
+  const handleListenPress = () => {
+    const currentSnap = TtsService.getSnapshot();
+    if (
+      currentSnap.articleId === article.id &&
+      currentSnap.status !== 'idle' &&
+      currentSnap.status !== 'stopped' &&
+      currentSnap.status !== 'error'
+    ) {
+      if (currentSnap.status === 'playing') {
+        void TtsService.pause();
+      } else if (currentSnap.status === 'paused') {
+        void TtsService.resume();
+      }
+      return;
+    }
+
+    void TtsService.playArticle({
+      articleId: article.id,
+      title: displayTitle,
+      body: rawBody,
+      sourceLanguageHint: isTelugu ? 'te' : 'en',
+    });
+  };
+
+  const handleAudioPlayPause = () => {
+    if (ttsSnapshot.status === 'playing') {
+      void TtsService.pause();
+    } else if (ttsSnapshot.status === 'paused') {
+      void TtsService.resume();
+    } else {
+      handleListenPress();
+    }
+  };
+
+  const handleCyclePlaybackRate = () => {
+    void TtsService.setRate(getNextPlaybackRate(ttsSnapshot.rate));
+  };
+
+  const handleSkipBackward = () => {
+    void TtsService.skipBackward();
+  };
+
+  const handleSkipForward = () => {
+    void TtsService.skipForward();
+  };
+
+  const handleCloseAudioPlayer = () => {
+    void TtsService.stop();
   };
 
   const handleAddNewComment = (newComment: NewsComment) => {
@@ -525,7 +565,7 @@ export function NewsCard({
         </View>
       </Pressable>
 
-      {/* 5. FIXED SYMMETRICAL ACTION BAR (Even spacing, prominently centered WhatsApp CTA, uniform vertical center) */}
+      {/* 5. FIXED SYMMETRICAL ACTION BAR: Like, Dislike, Comment | WhatsApp (Center) | Speaker, Share */}
       <View
         style={[
           styles.actionToolbar,
@@ -534,10 +574,15 @@ export function NewsCard({
             borderTopColor: theme.border,
           },
         ]}>
-        {/* Left Equal Half (flex: 1, space-evenly): Like & Dislike */}
+        {/* Left Equal Half (flex: 1): Like, Dislike, Comment */}
         <View style={styles.leftActionGroup}>
-          {/* Like */}
-          <TouchableOpacity style={styles.actionItemRow} onPress={handleLike} activeOpacity={0.7}>
+          {/* 1. Like */}
+          <TouchableOpacity
+            style={styles.actionItemRow}
+            onPress={handleLike}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={isTelugu ? 'లైక్' : 'Like'}>
             <Ionicons
               name={hasLiked ? 'thumbs-up' : 'thumbs-up-outline'}
               size={20}
@@ -550,8 +595,13 @@ export function NewsCard({
             ) : null}
           </TouchableOpacity>
 
-          {/* Dislike - only show real count if > 0 */}
-          <TouchableOpacity style={styles.actionItemRow} onPress={handleDislike} activeOpacity={0.7}>
+          {/* 2. Dislike */}
+          <TouchableOpacity
+            style={styles.actionItemRow}
+            onPress={handleDislike}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={isTelugu ? 'డిస్‌లైక్' : 'Dislike'}>
             <Ionicons
               name={hasDisliked ? 'thumbs-down' : 'thumbs-down-outline'}
               size={20}
@@ -563,23 +613,14 @@ export function NewsCard({
               </Text>
             ) : null}
           </TouchableOpacity>
-        </View>
 
-        {/* Exact Center: Prominent Emphasized WhatsApp Share CTA (size 44px, larger 25px icon) */}
-        <View style={styles.centerWhatsAppContainer}>
+          {/* 3. Comment */}
           <TouchableOpacity
-            style={styles.whatsAppCircleBtn}
-            onPress={handleWhatsAppShare}
-            activeOpacity={0.85}
-            accessibilityLabel="Share via WhatsApp">
-            <Ionicons name="logo-whatsapp" size={25} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Right Equal Half (flex: 1, space-evenly): Comment, Three-dot Menu, Share */}
-        <View style={styles.rightActionGroup}>
-          {/* Comment with count (hidden if zero) */}
-          <TouchableOpacity style={styles.actionItemRow} onPress={() => setShowCommentsModal(true)} activeOpacity={0.7}>
+            style={styles.actionItemRow}
+            onPress={() => setShowCommentsModal(true)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={isTelugu ? 'కామెంట్లు' : 'Comments'}>
             <Ionicons name="chatbubble-outline" size={20} color={theme.iconColor} />
             {comments.length > 0 ? (
               <Text style={[styles.actionCountText, { color: theme.iconColor }]} maxFontSizeMultiplier={1.1}>
@@ -587,67 +628,58 @@ export function NewsCard({
               </Text>
             ) : null}
           </TouchableOpacity>
+        </View>
 
-          {/* Three-dot menu */}
-          <TouchableOpacity style={styles.iconBtn} onPress={() => setShowMoreMenu(true)} activeOpacity={0.7}>
-            <Ionicons name="ellipsis-vertical" size={20} color={theme.iconColor} />
+        {/* 4. Exact Center: Prominent Emphasized WhatsApp Share CTA (size 44px, larger 25px icon) */}
+        <View style={styles.centerWhatsAppContainer}>
+          <TouchableOpacity
+            style={styles.whatsAppCircleBtn}
+            onPress={handleWhatsAppShare}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={isTelugu ? 'వాట్సాప్‌లో షేర్ చేయండి' : 'Share via WhatsApp'}>
+            <Ionicons name="logo-whatsapp" size={25} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Right Equal Half (flex: 1): Speaker (immediately right of WhatsApp), Share */}
+        <View style={styles.rightActionGroup}>
+          {/* 5. Speaker / Listen Audio (Red Volume Symbol) */}
+          <TouchableOpacity
+            style={[styles.iconBtn, isCardAudioVisible && styles.speakerBtnActive]}
+            onPress={handleListenPress}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel={isTelugu ? 'వార్తను వినండి' : 'Listen to article audio'}>
+            <Ionicons name="volume-high" size={23} color="#E50914" />
           </TouchableOpacity>
 
-          {/* Blue Share Arrow */}
-          <TouchableOpacity style={styles.iconBtn} onPress={handleShare} activeOpacity={0.7}>
+          {/* 6. Blue Share Arrow */}
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={handleShare}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={isTelugu ? 'షేర్ చేయండి' : 'Share article'}>
             <Ionicons name="arrow-redo" size={21} color={theme.shareBlue} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* 5. THREE-DOT MORE MENU MODAL */}
-      <Modal
-        visible={showMoreMenu}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setShowMoreMenu(false)}>
-        <TouchableOpacity
-          style={styles.moreMenuBackdrop}
-          activeOpacity={1}
-          onPress={() => setShowMoreMenu(false)}>
-          <View style={[styles.moreMenuSheet, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-            {/* Bookmark option */}
-            <TouchableOpacity style={styles.moreMenuItem} onPress={handleToggleBookmark}>
-              <Ionicons
-                name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
-                size={20}
-                color={isBookmarked ? theme.brandRedBright : theme.text}
-              />
-              <Text style={[styles.moreMenuText, { color: isBookmarked ? theme.brandRedBright : theme.text }]}>
-                {isBookmarked
-                  ? (isTelugu ? 'బుక్‌మార్క్ తొలగించండి' : 'Remove Bookmark')
-                  : (isTelugu ? 'బుక్‌మార్క్ చేయండి' : 'Bookmark Story')}
-              </Text>
-            </TouchableOpacity>
-
-            {/* Audio TTS option */}
-            <TouchableOpacity style={styles.moreMenuItem} onPress={toggleAudio}>
-              <Ionicons
-                name={isPlayingAudio ? 'pause-circle' : 'volume-high-outline'}
-                size={20}
-                color={isPlayingAudio ? theme.brandRedBright : theme.text}
-              />
-              <Text style={[styles.moreMenuText, { color: isPlayingAudio ? theme.brandRedBright : theme.text }]}>
-                {isPlayingAudio
-                  ? (isTelugu ? `ఆడియో ఆపండి (${secondsLeft}s)` : `Pause Audio (${secondsLeft}s)`)
-                  : (isTelugu ? 'వార్తను వినండి (Audio)' : 'Listen to News (Audio)')}
-              </Text>
-            </TouchableOpacity>
-
-            {/* Close button */}
-            <TouchableOpacity style={styles.moreMenuCancel} onPress={() => setShowMoreMenu(false)}>
-              <Text style={[styles.moreMenuCancelText, { color: theme.textMuted }]}>
-                {isTelugu ? 'రద్దు' : 'Close'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+      {/* DEDICATED DARK AUDIO PLAYER BAR (Triggered by Speaker icon) */}
+      {isCardAudioVisible && (
+        <CardAudioPlayerBar
+          snapshot={ttsSnapshot}
+          isTelugu={isTelugu}
+          onTogglePlayPause={handleAudioPlayPause}
+          onCycleRate={handleCyclePlaybackRate}
+          onSkipBackward={handleSkipBackward}
+          onSkipForward={handleSkipForward}
+          onClose={handleCloseAudioPlayer}
+          onRetry={handleListenPress}
+        />
+      )}
 
       {/* 6. COMMENTS BOTTOM SHEET */}
       <CommentsModal
@@ -666,7 +698,10 @@ export function NewsCard({
         article={effectiveArticle}
         isTelugu={isTelugu}
         onClose={() => setShowFullArticleModal(false)}
-        onBookmarkChange={onBookmarkChange}
+        onBookmarkChange={(id, nextBookmarked) => {
+          setIsBookmarked(nextBookmarked);
+          onBookmarkChange?.(id, nextBookmarked);
+        }}
         isBookmarked={isBookmarked}
       />
     </View>
@@ -835,7 +870,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
     zIndex: 10,
   },
@@ -844,23 +879,23 @@ const styles = StyleSheet.create({
     height: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-evenly',
+    justifyContent: 'space-around',
   },
   rightActionGroup: {
     flex: 1,
     height: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-evenly',
+    justifyContent: 'space-around',
   },
   actionItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    minWidth: 40,
+    gap: 4,
+    minWidth: 34,
     height: 44,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
   actionCountText: {
     fontSize: 12,
@@ -871,12 +906,16 @@ const styles = StyleSheet.create({
     minWidth: 38,
     height: 44,
     paddingHorizontal: 4,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  speakerBtnActive: {
+    backgroundColor: 'rgba(229, 9, 20, 0.14)',
+  },
   // Centered & Emphasized Primary WhatsApp CTA Button (exact 50% width center)
   centerWhatsAppContainer: {
-    width: 60,
+    width: 56,
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
@@ -896,47 +935,5 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.35,
     shadowRadius: 4,
-  },
-  // Three-dot popup sheet
-  moreMenuBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    paddingBottom: 70,
-  },
-  moreMenuSheet: {
-    width: '90%',
-    maxWidth: 380,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 12,
-    elevation: 8,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-  },
-  moreMenuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    gap: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(128, 128, 128, 0.2)',
-  },
-  moreMenuText: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  moreMenuCancel: {
-    paddingVertical: 10,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  moreMenuCancelText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
 });

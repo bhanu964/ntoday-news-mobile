@@ -91,7 +91,7 @@ export function TopHeader({
         </TouchableOpacity>
       </View>
 
-      {/* 3. Right: Exact-Fit [తె | A] Language Toggle Pill */}
+      {/* 3. Right: Smooth Capsule [తె / A] Language Toggle */}
       <TouchableOpacity
         style={styles.langPill}
         activeOpacity={0.75}
@@ -104,7 +104,6 @@ export function TopHeader({
             తె
           </Text>
         </View>
-        <View style={styles.langDivider} />
         <View style={[styles.langSegment, !isTelugu && styles.langSegmentActive]}>
           <Text
             style={[styles.langText, !isTelugu && styles.langTextActive]}
@@ -197,28 +196,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'center',
     flexShrink: 0,
-    backgroundColor: '#1E1E24',
+    backgroundColor: '#1f1f23',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    padding: 2,
-    borderRadius: 15,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    padding: 3,
+    gap: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
   langSegment: {
-    minWidth: 26,
-    height: 24,
-    paddingHorizontal: 7,
-    borderRadius: 12,
+    minWidth: 28,
+    height: 26,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   langSegmentActive: {
     backgroundColor: '#E50914',
-  },
-  langDivider: {
-    width: 1,
-    height: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginHorizontal: 1.5,
   },
   langText: {
     color: '#D4D4D8',

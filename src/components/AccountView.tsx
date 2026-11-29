@@ -534,7 +534,10 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
   const backendVerified = Boolean(userProfile?.isVerified && isSupabaseReady());
 
   const initials = getInitials(userProfile?.name);
-  const avatarBg = userProfile?.avatarColor || palette.accent;
+  const avatarBg =
+    userProfile?.avatarColor && userProfile.avatarColor !== '#E50914'
+      ? userProfile.avatarColor
+      : '#1E3A8A';
 
   return (
     <View
@@ -634,11 +637,20 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 </Text>
               </View>
 
-              <View style={styles.editIconPill}>
+              <View
+                style={[
+                  styles.editIconPill,
+                  {
+                    backgroundColor: palette.isDark ? '#1E3A8A' : '#DBEAFE',
+                    borderColor: palette.isDark
+                      ? 'rgba(96, 165, 250, 0.35)'
+                      : 'rgba(30, 58, 138, 0.2)',
+                  },
+                ]}>
                 <Ionicons
                   name={userProfile ? 'create-outline' : 'log-in-outline'}
-                  size={20}
-                  color={palette.accent}
+                  size={19}
+                  color={palette.isDark ? '#DBEAFE' : '#1E3A8A'}
                 />
               </View>
             </TouchableOpacity>
@@ -682,6 +694,7 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 icon="chatbubble-outline"
                 label={t.myComments}
                 badgeText={counts.comments > 0 ? String(counts.comments) : undefined}
+                isLast
                 onPress={() => setRoute('my_comments')}
                 palette={palette}
               />
@@ -736,6 +749,7 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 icon="contrast-outline"
                 label={t.appearancePref}
                 rightText={appearanceLabel}
+                isLast
                 onPress={() => setRoute('appearance')}
                 palette={palette}
               />
@@ -789,6 +803,7 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                     : undefined
                 }
                 rightText={`v${updateSnapshot.appVersion}`}
+                isLast
                 onPress={() => void handleCheckAppUpdate()}
                 palette={palette}
               />
@@ -798,13 +813,13 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
             <View
               style={[
                 styles.sectionCard,
-                { backgroundColor: palette.surface, borderColor: palette.border, marginTop: 18 },
+                { backgroundColor: palette.surface, borderColor: palette.border, marginTop: 20 },
               ]}>
               {userProfile ? (
                 <AccountMenuRow
                   icon="log-out-outline"
                   label={isTelugu ? 'లాగ్ అవుట్ (ఖాతా మార్చండి)' : 'Log Out / Switch Account'}
-                  danger
+                  isLast
                   onPress={handleLogout}
                   palette={palette}
                 />
@@ -812,6 +827,7 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 <AccountMenuRow
                   icon="log-in-outline"
                   label={isTelugu ? 'మొబైల్ నంబర్‌తో సైన్ ఇన్' : 'Sign In with Mobile Number'}
+                  isLast
                   onPress={handleOpenAuth}
                   palette={palette}
                 />
@@ -1184,10 +1200,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   editIconPill: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(229, 9, 20, 0.12)',
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1230,13 +1246,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   authStepBadge: {
-    backgroundColor: 'rgba(229, 9, 20, 0.16)',
+    backgroundColor: 'rgba(37, 99, 235, 0.2)',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
   },
   authStepBadgeText: {
-    color: '#E50914',
+    color: '#3B82F6',
     fontSize: 12,
     fontWeight: '800',
   },
@@ -1326,12 +1342,12 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
   },
   resendActiveText: {
-    color: '#E50914',
+    color: '#3B82F6',
     fontSize: 13,
     fontWeight: '700',
   },
   primaryActionBtn: {
-    backgroundColor: '#E50914',
+    backgroundColor: '#1E3A8A',
     borderRadius: 12,
     height: 48,
     flexDirection: 'row',

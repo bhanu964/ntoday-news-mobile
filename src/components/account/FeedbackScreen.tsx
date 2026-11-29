@@ -223,7 +223,7 @@ export function FeedbackScreen({
                 style={[
                   styles.categoryChip,
                   {
-                    backgroundColor: active ? 'rgba(229, 9, 20, 0.16)' : palette.surface,
+                    backgroundColor: active ? 'rgba(37, 99, 235, 0.16)' : palette.surface,
                     borderColor: active ? palette.accent : palette.border,
                   },
                 ]}

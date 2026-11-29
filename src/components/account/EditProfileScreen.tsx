@@ -23,7 +23,7 @@ import {
   getInitials,
 } from './AccountShared';
 
-const AVATAR_COLOR_OPTIONS = ['#E50914', '#0A1E46', '#059669', '#3F3F46'];
+const AVATAR_COLOR_OPTIONS = ['#1E3A8A', '#4338CA', '#059669', '#3F3F46'];
 
 interface EditProfileScreenProps {
   profile: UserProfile | null;
@@ -47,7 +47,10 @@ export function EditProfileScreen({
   const initialName = profile?.name || '';
   const initialEmail = profile?.email || '';
   const initialAvatarUrl = profile?.avatarUrl || '';
-  const initialAvatarColor = profile?.avatarColor || '#E50914';
+  const initialAvatarColor =
+    profile?.avatarColor && profile.avatarColor !== '#E50914'
+      ? profile.avatarColor
+      : '#1E3A8A';
   const initialPrefLang = profile?.preferredLanguage || language;
 
   const [name, setName] = useState(initialName);

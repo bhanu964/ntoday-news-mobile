@@ -69,6 +69,7 @@ interface AccountMenuRowProps {
   badgeText?: string;
   rightText?: string;
   danger?: boolean;
+  isLast?: boolean;
   onPress: () => void;
   palette: AccountThemePalette;
   showChevron?: boolean;
@@ -81,6 +82,7 @@ export function AccountMenuRow({
   badgeText,
   rightText,
   danger = false,
+  isLast = false,
   onPress,
   palette,
   showChevron = true,
@@ -90,7 +92,13 @@ export function AccountMenuRow({
 
   return (
     <TouchableOpacity
-      style={[sharedStyles.menuRow, { borderBottomColor: palette.border }]}
+      style={[
+        sharedStyles.menuRow,
+        {
+          borderBottomColor: palette.border,
+          borderBottomWidth: isLast ? 0 : StyleSheet.hairlineWidth,
+        },
+      ]}
       onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
@@ -98,9 +106,17 @@ export function AccountMenuRow({
       <View style={sharedStyles.menuRowLeft}>
         <Ionicons name={icon} size={20} color={iconColor} />
         <View style={sharedStyles.menuTextGroup}>
-          <Text style={[sharedStyles.menuRowText, { color: labelColor }]}>{label}</Text>
+          <Text
+            style={[sharedStyles.menuRowText, { color: labelColor }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}>
+            {label}
+          </Text>
           {subtitle ? (
-            <Text style={[sharedStyles.menuRowSub, { color: palette.textMuted }]} numberOfLines={1}>
+            <Text
+              style={[sharedStyles.menuRowSub, { color: palette.textMuted }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.1}>
               {subtitle}
             </Text>
           ) : null}
@@ -109,12 +125,26 @@ export function AccountMenuRow({
 
       <View style={sharedStyles.menuRowRight}>
         {badgeText ? (
-          <View style={[sharedStyles.badgePill, { backgroundColor: 'rgba(229, 9, 20, 0.14)' }]}>
-            <Text style={[sharedStyles.badgeText, { color: palette.accent }]}>{badgeText}</Text>
+          <View
+            style={[
+              sharedStyles.badgePill,
+              {
+                backgroundColor: '#1E3A8A',
+                borderColor: palette.isDark ? 'rgba(96, 165, 250, 0.35)' : '#1E3A8A',
+              },
+            ]}>
+            <Text style={sharedStyles.badgeText} maxFontSizeMultiplier={1.1}>
+              {badgeText}
+            </Text>
           </View>
         ) : null}
         {rightText ? (
-          <Text style={[sharedStyles.rightText, { color: palette.textMuted }]}>{rightText}</Text>
+          <Text
+            style={[sharedStyles.rightText, { color: palette.textMuted }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.1}>
+            {rightText}
+          </Text>
         ) : null}
         {showChevron && (
           <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
@@ -221,11 +251,12 @@ const sharedStyles = StyleSheet.create({
     justifyContent: 'center',
   },
   sectionDivider: {
-    marginTop: 22,
-    marginBottom: 6,
+    paddingHorizontal: 20,
+    marginTop: 20,
+    marginBottom: 8,
   },
   sectionLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
     letterSpacing: 0.9,
   },
@@ -233,19 +264,22 @@ const sharedStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    minHeight: 54,
+    minHeight: 56,
   },
   menuRowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
     flex: 1,
+    minWidth: 0,
     paddingRight: 10,
   },
   menuTextGroup: {
     flex: 1,
+    minWidth: 0,
   },
   menuRowText: {
     fontSize: 14.5,
@@ -258,15 +292,18 @@ const sharedStyles = StyleSheet.create({
   menuRowRight: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 8,
   },
   badgePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   badgeText: {
-    fontSize: 12,
+    color: '#DBEAFE',
+    fontSize: 11.5,
     fontWeight: '800',
   },
   rightText: {

@@ -229,7 +229,7 @@ export function FeedContentScreen({
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: active ? 'rgba(229, 9, 20, 0.16)' : palette.surface,
+                    backgroundColor: active ? 'rgba(37, 99, 235, 0.16)' : palette.surface,
                     borderColor: active ? palette.accent : palette.border,
                   },
                 ]}
@@ -266,7 +266,7 @@ export function FeedContentScreen({
                     style={[
                       styles.chip,
                       {
-                        backgroundColor: active ? 'rgba(229, 9, 20, 0.16)' : palette.surface,
+                        backgroundColor: active ? 'rgba(37, 99, 235, 0.16)' : palette.surface,
                         borderColor: active ? palette.accent : palette.border,
                       },
                     ]}
@@ -298,7 +298,7 @@ export function FeedContentScreen({
                 style={[
                   styles.chip,
                   {
-                    backgroundColor: active ? 'rgba(229, 9, 20, 0.16)' : palette.surface,
+                    backgroundColor: active ? 'rgba(37, 99, 235, 0.16)' : palette.surface,
                     borderColor: active ? palette.accent : palette.border,
                   },
                 ]}
@@ -878,7 +878,7 @@ export function AppearanceScreen({
                 <View
                   style={[
                     styles.appearanceIconBox,
-                    { backgroundColor: active ? 'rgba(229, 9, 20, 0.14)' : palette.surfaceElevated },
+                    { backgroundColor: active ? 'rgba(37, 99, 235, 0.16)' : palette.surfaceElevated },
                   ]}>
                   <Ionicons
                     name={opt.icon}

@@ -21,19 +21,26 @@ export function useLikes() {
     async (articleId: string, currentLikesCount: number) => {
       const isCurrentlyLiked = likedArticleIds.includes(articleId);
       const nextLiked = !isCurrentlyLiked;
-      const nextCount = nextLiked ? currentLikesCount + 1 : Math.max(0, currentLikesCount - 1);
+      const optimisticCount = nextLiked ? currentLikesCount + 1 : Math.max(0, currentLikesCount - 1);
 
-      // Optimistic state update
       setLikedArticleIds((prev) =>
-        nextLiked ? [...prev, articleId] : prev.filter((id) => id !== articleId)
+        nextLiked ? Array.from(new Set([...prev, articleId])) : prev.filter((id) => id !== articleId)
       );
 
-      // Persist locally and to Supabase
-      await LikesService.toggleLike(articleId, deviceId, isCurrentlyLiked);
+      const res = await LikesService.toggleLike(articleId, deviceId, isCurrentlyLiked);
+      if (typeof res.isLiked === 'boolean') {
+        setLikedArticleIds((prev) =>
+          res.isLiked
+            ? Array.from(new Set([...prev, articleId]))
+            : prev.filter((id) => id !== articleId)
+        );
+      }
 
       return {
-        isLiked: nextLiked,
-        newCount: nextCount,
+        isLiked: res.isLiked ?? nextLiked,
+        isDisliked: res.isDisliked,
+        newCount: typeof res.likesCount === 'number' ? res.likesCount : optimisticCount,
+        dislikesCount: res.dislikesCount,
       };
     },
     [likedArticleIds, deviceId]

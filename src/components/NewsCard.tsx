@@ -22,6 +22,9 @@ import { CommentsModal } from './CommentsModal';
 import { FullArticleModal } from './FullArticleModal';
 import { CardAudioPlayerBar } from './CardAudioPlayerBar';
 import { TranslationService } from '@/services/translationService';
+import { LikesService } from '@/services/likesService';
+import { StorageService } from '@/services/storageService';
+import { NtodayApiService } from '@/services/ntodayApiService';
 import {
   TtsPlaybackSnapshot,
   TtsService,
@@ -118,7 +121,15 @@ interface NewsCardProps {
   isActive?: boolean;
   onBookmarkChange?: (id: string, isBookmarked: boolean) => void;
   onAddComment?: (articleId: string, comment: NewsComment) => void;
-  onToggleLike?: (articleId: string, currentLikes: number) => Promise<{ newCount: number; isLiked: boolean } | void>;
+  onToggleLike?: (
+    articleId: string,
+    currentLikes: number
+  ) => Promise<{
+    newCount: number;
+    isLiked: boolean;
+    isDisliked?: boolean;
+    dislikesCount?: number;
+  } | void>;
   onCardPress?: () => void;
 }
 
@@ -172,6 +183,9 @@ export function NewsCard({
   const [ttsSnapshot, setTtsSnapshot] = useState<TtsPlaybackSnapshot>(() => TtsService.getSnapshot());
   const prevIsActiveRef = useRef(isActive);
   const [comments, setComments] = useState<NewsComment[]>(article.comments || []);
+  const [commentsCount, setCommentsCount] = useState<number>(
+    Math.max(article.commentsCount || 0, (article.comments || []).length)
+  );
   const [translatedPatch, setTranslatedPatch] = useState<Partial<NewsArticle> | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
 
@@ -182,11 +196,12 @@ export function NewsCard({
     setHasLiked(article.isLiked ?? false);
     setHasDisliked(article.isDisliked ?? false);
     setIsBookmarked(article.isBookmarked ?? false);
+    setCommentsCount(Math.max(article.commentsCount || 0, (article.comments || []).length));
     setTranslatedPatch(null);
     if (article.comments) {
       setComments(article.comments);
     }
-  }, [article.id, article.likesCount, article.dislikesCount, article.isLiked, article.isDisliked, article.isBookmarked, article.comments]);
+  }, [article.id, article.likesCount, article.dislikesCount, article.isLiked, article.isDisliked, article.isBookmarked, article.commentsCount, article.comments]);
 
   // Dynamic on-demand translation to English when English mode is active
   useEffect(() => {
@@ -271,6 +286,8 @@ export function NewsCard({
         if (res) {
           setLikes(res.newCount);
           setHasLiked(res.isLiked);
+          if (typeof res.isDisliked === 'boolean') setHasDisliked(res.isDisliked);
+          if (typeof res.dislikesCount === 'number') setDislikes(res.dislikesCount);
         }
       });
       if (hasDisliked) {
@@ -279,31 +296,45 @@ export function NewsCard({
       }
       return;
     }
-    if (hasLiked) {
-      setLikes(Math.max(0, likes - 1));
-      setHasLiked(false);
-    } else {
-      setLikes(likes + 1);
-      setHasLiked(true);
-      if (hasDisliked) {
-        setHasDisliked(false);
-        setDislikes((d) => Math.max(0, d - 1));
-      }
+
+    const nextLiked = !hasLiked;
+    setHasLiked(nextLiked);
+    setLikes(nextLiked ? likes + 1 : Math.max(0, likes - 1));
+    if (nextLiked && hasDisliked) {
+      setHasDisliked(false);
+      setDislikes((d) => Math.max(0, d - 1));
     }
+    StorageService.getDeviceId().then((devId) => {
+      LikesService.toggleReaction(article.id, devId, 'like').then((res) => {
+        if (res) {
+          setLikes(res.likesCount);
+          setDislikes(res.dislikesCount);
+          setHasLiked(res.isLiked);
+          setHasDisliked(res.isDisliked);
+        }
+      });
+    });
   };
 
   const handleDislike = () => {
-    if (hasDisliked) {
-      setHasDisliked(false);
-      setDislikes((d) => Math.max(0, d - 1));
-    } else {
-      setHasDisliked(true);
-      setDislikes((d) => d + 1);
-      if (hasLiked) {
-        setLikes(Math.max(0, likes - 1));
-        setHasLiked(false);
-      }
+    const nextDisliked = !hasDisliked;
+    setHasDisliked(nextDisliked);
+    setDislikes((d) => (nextDisliked ? d + 1 : Math.max(0, d - 1)));
+    if (nextDisliked && hasLiked) {
+      setLikes((l) => Math.max(0, l - 1));
+      setHasLiked(false);
     }
+
+    StorageService.getDeviceId().then((devId) => {
+      LikesService.toggleReaction(article.id, devId, 'dislike').then((res) => {
+        if (res) {
+          setLikes(res.likesCount);
+          setDislikes(res.dislikesCount);
+          setHasLiked(res.isLiked);
+          setHasDisliked(res.isDisliked);
+        }
+      });
+    });
   };
 
   const getShareUrl = () => {
@@ -394,9 +425,15 @@ export function NewsCard({
   };
 
   const handleAddNewComment = (newComment: NewsComment) => {
-    const updated = [newComment, ...comments];
+    const updated = [newComment, ...comments.filter((c) => c.id !== newComment.id)];
     setComments(updated);
+    setCommentsCount((prev) => Math.max(prev + 1, updated.length));
     onAddComment?.(article.id, newComment);
+  };
+
+  const handleServerCommentsLoaded = (serverComments: NewsComment[]) => {
+    setComments(serverComments);
+    setCommentsCount((prev) => Math.max(prev, serverComments.length));
   };
 
   // Format publication time: "8:01 AM" for today, "7d ago" for older
@@ -541,7 +578,10 @@ export function NewsCard({
           <View style={styles.readMoreRow}>
             <TouchableOpacity
               style={styles.readMorePill}
-              onPress={() => setShowFullArticleModal(true)}
+              onPress={() => {
+                setShowFullArticleModal(true);
+                void NtodayApiService.fetchArticleById(article.id);
+              }}
               activeOpacity={0.75}
               hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}>
               <Text style={styles.readMorePillText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
@@ -629,9 +669,9 @@ export function NewsCard({
             accessibilityRole="button"
             accessibilityLabel={isTelugu ? 'కామెంట్లు' : 'Comments'}>
             <Ionicons name="chatbubble-outline" size={21} color={theme.iconColor} />
-            {comments.length > 0 ? (
+            {commentsCount > 0 ? (
               <Text style={[styles.actionCountText, { color: theme.iconColor }]} maxFontSizeMultiplier={1.1}>
-                {comments.length}
+                {formatCount(commentsCount)}
               </Text>
             ) : null}
           </TouchableOpacity>
@@ -698,6 +738,7 @@ export function NewsCard({
         isTelugu={isTelugu}
         onClose={() => setShowCommentsModal(false)}
         onAddComment={handleAddNewComment}
+        onCommentsLoaded={handleServerCommentsLoaded}
       />
 
       {/* 7. FULL ARTICLE SCROLLABLE MODAL */}

@@ -53,7 +53,7 @@ export function useArticles(options: UseArticlesOptions = {}) {
         ...a,
         isRead: a.isRead || readIds.includes(a.id),
         isBookmarked: bookmarkIds.includes(a.id),
-        isLiked: likedIds.includes(a.id),
+        isLiked: typeof a.isLiked === 'boolean' ? a.isLiked : likedIds.includes(a.id),
       }));
     } catch {
       return rawArticles;

@@ -37,6 +37,7 @@ export interface NewsArticle {
   category: string;
   category_en?: string;
   category_id?: string;
+  viewsCount?: number;
   likesCount: number;
   dislikesCount?: number;
   commentsCount: number;

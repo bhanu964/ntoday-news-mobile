@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArticlesService } from '@/services/articlesService';
-import { ScraperService } from '@/services/scraperService';
+import { NtodayApiService } from '@/services/ntodayApiService';
 import { NewsCategory } from '@/types/news';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -62,7 +62,7 @@ export function CategoryFilterModal({
 
   useEffect(() => {
     // Load any cached categories immediately without racing the startup feed request
-    ScraperService.getCachedCategories()
+    NtodayApiService.getCachedCategories()
       .then((cached) => {
         if (cached && cached.length > 1) {
           setCategories(cached);

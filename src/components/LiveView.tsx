@@ -11,8 +11,10 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
 import { NewsArticle } from '@/types/news';
 import { ArticlesService } from '@/services/articlesService';
+import { NtodayApiService } from '@/services/ntodayApiService';
 import { useLanguage } from '@/context/LanguageContext';
 
 interface LiveViewProps {
@@ -21,6 +23,7 @@ interface LiveViewProps {
 
 export function LiveView({ isTelugu: propIsTelugu }: LiveViewProps) {
   const [updates, setUpdates] = useState<NewsArticle[]>([]);
+  const [liveTvId, setLiveTvId] = useState<string>('nUoyl9Z0MeQ');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -29,9 +32,15 @@ export function LiveView({ isTelugu: propIsTelugu }: LiveViewProps) {
 
   const loadLiveFeed = useCallback(async () => {
     try {
-      const res = await ArticlesService.fetchArticles({ limit: 10 });
+      const [res, videosRes] = await Promise.all([
+        ArticlesService.fetchArticles({ limit: 10 }),
+        NtodayApiService.fetchVideos().catch(() => null),
+      ]);
       if (res.articles.length > 0) {
         setUpdates(res.articles);
+      }
+      if (videosRes?.liveTvId) {
+        setLiveTvId(videosRes.liveTvId);
       }
     } catch {
       // Keep existing
@@ -40,6 +49,17 @@ export function LiveView({ isTelugu: propIsTelugu }: LiveViewProps) {
       setRefreshing(false);
     }
   }, []);
+
+  const handleOpenExternal = async (url: string) => {
+    try {
+      await WebBrowser.openBrowserAsync(url, {
+        toolbarColor: '#121214',
+        controlsColor: '#FFFFFF',
+      });
+    } catch {
+      Linking.openURL(url).catch(() => {});
+    }
+  };
 
   useEffect(() => {
     loadLiveFeed();
@@ -62,9 +82,27 @@ export function LiveView({ isTelugu: propIsTelugu }: LiveViewProps) {
       </View>
 
       <TouchableOpacity
+        style={[styles.radioCard, { marginBottom: 12 }]}
+        activeOpacity={0.8}
+        onPress={() => handleOpenExternal(`https://www.youtube.com/watch?v=${liveTvId}`)}>
+        <View style={styles.radioIconCircle}>
+          <Ionicons name="tv" size={22} color="#FFFFFF" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.radioTitle}>
+            {isTelugu ? 'NTODAY లైవ్ టీవీ 24x7 HD' : 'NTODAY Live TV 24x7 HD'}
+          </Text>
+          <Text style={styles.radioSubtitle}>
+            {isTelugu ? 'తెలుగు తాజా వార్తలు ప్రత్యక్ష ప్రసారం చూడండి' : 'Watch nonstop live Telugu news stream'}
+          </Text>
+        </View>
+        <Ionicons name="play-circle" size={26} color="#E50914" />
+      </TouchableOpacity>
+
+      <TouchableOpacity
         style={styles.radioCard}
         activeOpacity={0.8}
-        onPress={() => Linking.openURL('https://ntodaynews.com/live-radio')}>
+        onPress={() => handleOpenExternal('https://ntodaynews.com/live-radio')}>
         <View style={styles.radioIconCircle}>
           <Ionicons name="radio" size={24} color="#FFFFFF" />
         </View>

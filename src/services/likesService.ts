@@ -1,19 +1,66 @@
-import { supabase, isSupabaseReady } from './supabaseClient';
 import { StorageService } from './storageService';
+import { NtodayApiService } from './ntodayApiService';
+
+export interface ReactionToggleResult {
+  success: boolean;
+  isLiked: boolean;
+  isDisliked: boolean;
+  likesCount: number;
+  dislikesCount: number;
+}
 
 export const LikesService = {
   /**
-   * Toggle like state for a specific article and device.
-   * Updates local persistent storage immediately and synchronizes with Supabase.
+   * Toggle like or dislike reaction against POST /api/v1/news/{id}/react and persist local cache.
+   */
+  async toggleReaction(
+    articleId: string,
+    deviceId: string,
+    reaction: 'like' | 'dislike'
+  ): Promise<ReactionToggleResult | null> {
+    try {
+      const result = await NtodayApiService.toggleReaction(articleId, reaction, deviceId);
+
+      // Sync liked IDs locally for offline consistency
+      try {
+        const storedLikes = await StorageService.getLikedArticleIds();
+        const updated = result.isLiked
+          ? Array.from(new Set([...storedLikes, articleId]))
+          : storedLikes.filter((id) => id !== articleId);
+        await StorageService.setLikedArticleIds(updated);
+      } catch {
+        // Ignore storage sync failure
+      }
+
+      return {
+        success: true,
+        isLiked: result.isLiked,
+        isDisliked: result.isDisliked,
+        likesCount: result.likesCount,
+        dislikesCount: result.dislikesCount,
+      };
+    } catch (err) {
+      console.warn('[LikesService] REST react sync failed:', err);
+      return null;
+    }
+  },
+
+  /**
+   * Backward-compatible Like toggle helper (persists locally immediately + syncs with REST backend).
    */
   async toggleLike(
     articleId: string,
     deviceId: string,
     currentlyLiked: boolean
-  ): Promise<{ success: boolean; isLiked: boolean }> {
+  ): Promise<{
+    success: boolean;
+    isLiked: boolean;
+    isDisliked?: boolean;
+    likesCount?: number;
+    dislikesCount?: number;
+  }> {
     const nextLikedState = !currentlyLiked;
 
-    // 1. Immediately persist to local device storage
     try {
       const storedLikes = await StorageService.getLikedArticleIds();
       const updated = nextLikedState
@@ -24,35 +71,11 @@ export const LikesService = {
       console.warn('[LikesService] Failed to persist like locally:', e);
     }
 
-    // 2. Synchronize with Supabase if online and configured
-    if (!isSupabaseReady() || !supabase) {
-      return { success: true, isLiked: nextLikedState };
+    const serverResult = await this.toggleReaction(articleId, deviceId, 'like');
+    if (serverResult) {
+      return serverResult;
     }
 
-    try {
-      if (nextLikedState) {
-        const { error } = await supabase.from('likes').insert({
-          article_id: articleId,
-          device_id: deviceId,
-        });
-        if (error && !error.message.includes('duplicate')) {
-          console.warn('[LikesService] Insert error:', error.message);
-        }
-      } else {
-        const { error } = await supabase
-          .from('likes')
-          .delete()
-          .eq('article_id', articleId)
-          .eq('device_id', deviceId);
-        if (error) {
-          console.warn('[LikesService] Delete error:', error.message);
-        }
-      }
-      return { success: true, isLiked: nextLikedState };
-    } catch (err) {
-      console.warn('[LikesService] Network synchronization error:', err);
-      // Fallback succeeds locally
-      return { success: true, isLiked: nextLikedState };
-    }
+    return { success: true, isLiked: nextLikedState };
   },
 };

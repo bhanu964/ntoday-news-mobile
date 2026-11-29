@@ -12,6 +12,7 @@ import {
   LayoutChangeEvent,
   Platform,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +29,7 @@ interface CommentsModalProps {
   isTelugu?: boolean;
   onClose: () => void;
   onAddComment: (comment: NewsComment) => void;
+  onCommentsLoaded?: (comments: NewsComment[]) => void;
 }
 
 export function CommentsModal({
@@ -38,15 +40,36 @@ export function CommentsModal({
   isTelugu: propIsTelugu,
   onClose,
   onAddComment,
+  onCommentsLoaded,
 }: CommentsModalProps) {
   const insets = useSafeAreaInsets();
   const [commentText, setCommentText] = useState('');
+  const [loadingComments, setLoadingComments] = useState(false);
   const [androidKeyboardOffset, setAndroidKeyboardOffset] = useState(0);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const maxOverlayHeightRef = useRef(0);
   const latestOverlayHeightRef = useRef(0);
   const { isTelugu: ctxIsTelugu, t } = useLanguage();
   const isTelugu = propIsTelugu !== undefined ? propIsTelugu : ctxIsTelugu;
+
+  useEffect(() => {
+    if (!visible || !articleId) return;
+    let cancelled = false;
+    setLoadingComments(true);
+    CommentsService.fetchComments(articleId)
+      .then((serverComments) => {
+        if (!cancelled) {
+          onCommentsLoaded?.(serverComments);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingComments(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, articleId]);
 
   useEffect(() => {
     if (!visible) {
@@ -198,7 +221,11 @@ export function CommentsModal({
           </View>
 
           {/* Comments List */}
-          {comments.length === 0 ? (
+          {loadingComments && comments.length === 0 ? (
+            <View style={[styles.emptyContainer, isKeyboardVisible && styles.emptyContainerCompact]}>
+              <ActivityIndicator size="small" color="#E50914" />
+            </View>
+          ) : comments.length === 0 ? (
             <View style={[styles.emptyContainer, isKeyboardVisible && styles.emptyContainerCompact]}>
               <Ionicons name="chatbubbles-outline" size={40} color="#52525B" />
               <Text

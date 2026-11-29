@@ -14,6 +14,7 @@ import { ArticlesService } from '@/services/articlesService';
 import { NtodayApiService } from '@/services/ntodayApiService';
 import { NewsCategory } from '@/types/news';
 import { useLanguage } from '@/context/LanguageContext';
+import { usePreferences } from '@/context/PreferencesContext';
 
 interface CategoryFilterModalProps {
   visible: boolean;
@@ -32,6 +33,8 @@ export function CategoryFilterModal({
 }: CategoryFilterModalProps) {
   const insets = useSafeAreaInsets();
   const { isTelugu: ctxIsTelugu, t } = useLanguage();
+  const { palette, resolvedAppearance } = usePreferences();
+  const isLight = resolvedAppearance === 'light';
   const isTelugu = propIsTelugu !== undefined ? propIsTelugu : ctxIsTelugu;
 
   const [categories, setCategories] = useState<NewsCategory[]>([
@@ -80,13 +83,21 @@ export function CategoryFilterModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <View style={styles.header}>
+        <View
+          style={[
+            styles.container,
+            {
+              paddingBottom: Math.max(insets.bottom, 16),
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+            },
+          ]}>
+          <View style={[styles.header, { borderBottomColor: palette.border }]}>
             <View style={styles.dragHandle} />
             <View style={styles.headerRow}>
-              <Text style={styles.title}>{t.categoriesTitle}</Text>
+              <Text style={[styles.title, { color: palette.textPrimary }]}>{t.categoriesTitle}</Text>
               <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                <Ionicons name="close" size={22} color="#A1A1AA" />
+                <Ionicons name="close" size={22} color={palette.textMuted} />
               </TouchableOpacity>
             </View>
           </View>
@@ -94,7 +105,9 @@ export function CategoryFilterModal({
           {loading && categories.length <= 1 ? (
             <View style={styles.loadingBox}>
               <ActivityIndicator size="small" color="#E50914" />
-              <Text style={styles.loadingText}>{t.loadingCategories}</Text>
+              <Text style={[styles.loadingText, { color: palette.textMuted }]}>
+                {t.loadingCategories}
+              </Text>
             </View>
           ) : (
             <ScrollView contentContainerStyle={styles.list}>
@@ -113,7 +126,14 @@ export function CategoryFilterModal({
                 return (
                   <TouchableOpacity
                     key={cat.id}
-                    style={[styles.categoryItem, isSelected && styles.categoryItemActive]}
+                    style={[
+                      styles.categoryItem,
+                      { backgroundColor: isLight ? '#F8FAFC' : '#1c1c20' },
+                      isSelected && [
+                        styles.categoryItemActive,
+                        isLight && { backgroundColor: '#FEF2F2' },
+                      ],
+                    ]}
                     onPress={() => {
                       onSelectCategory(cat.id, cat);
                       onClose();
@@ -122,15 +142,25 @@ export function CategoryFilterModal({
                       <View
                         style={[
                           styles.iconCircle,
-                          isSelected ? styles.iconCircleActive : styles.iconCircleInactive,
+                          isSelected
+                            ? styles.iconCircleActive
+                            : [
+                                styles.iconCircleInactive,
+                                isLight && { backgroundColor: '#E2E8F0' },
+                              ],
                         ]}>
                         <Ionicons
                           name={(cat.icon || 'newspaper-outline') as any}
                           size={18}
-                          color={isSelected ? '#FFFFFF' : '#A1A1AA'}
+                          color={isSelected ? '#FFFFFF' : isLight ? '#475569' : '#A1A1AA'}
                         />
                       </View>
-                      <Text style={[styles.categoryName, isSelected && styles.categoryNameActive]}>
+                      <Text
+                        style={[
+                          styles.categoryName,
+                          { color: palette.textSecondary },
+                          isSelected && [styles.categoryNameActive, { color: palette.textPrimary }],
+                        ]}>
                         {displayName}
                       </Text>
                     </View>

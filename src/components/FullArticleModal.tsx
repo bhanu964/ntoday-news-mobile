@@ -41,7 +41,8 @@ export function FullArticleModal({
 }: FullArticleModalProps) {
   const insets = useSafeAreaInsets();
   const { isTelugu: ctxIsTelugu, t } = useLanguage();
-  const { fontScale } = usePreferences();
+  const { fontScale, palette, resolvedAppearance } = usePreferences();
+  const isLight = resolvedAppearance === 'light';
   const isTelugu = propIsTelugu !== undefined ? propIsTelugu : ctxIsTelugu;
   const [translatedPatch, setTranslatedPatch] = useState<Partial<NewsArticle> | null>(null);
   const [ttsSnapshot, setTtsSnapshot] = useState<TtsPlaybackSnapshot>(() => TtsService.getSnapshot());
@@ -212,19 +213,27 @@ export function FullArticleModal({
       transparent={false}
       onRequestClose={handleCloseModal}
       statusBarTranslucent>
-      <View style={[styles.modalRoot, { paddingTop: Math.max(insets.top, 16) }]}>
-        <StatusBar style="light" />
+      <View
+        style={[
+          styles.modalRoot,
+          { paddingTop: Math.max(insets.top, 16), backgroundColor: palette.background },
+        ]}>
+        <StatusBar style={isLight ? 'dark' : 'light'} />
 
         {/* 1. TOP NAV HEADER */}
-        <View style={styles.topHeader}>
+        <View
+          style={[
+            styles.topHeader,
+            { backgroundColor: palette.surface, borderBottomColor: palette.border },
+          ]}>
           <TouchableOpacity
-            style={styles.closeBtn}
+            style={[styles.closeBtn, { backgroundColor: palette.surfaceElevated }]}
             onPress={handleCloseModal}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel={isTelugu ? 'వార్తను మూసివేయండి' : 'Close article'}>
-            <Ionicons name="close" size={24} color="#FFFFFF" />
+            <Ionicons name="close" size={24} color={palette.textPrimary} />
           </TouchableOpacity>
 
           <View style={styles.headerBrandBox}>
@@ -233,7 +242,7 @@ export function FullArticleModal({
               style={styles.headerLogo}
               resizeMode="contain"
             />
-            <Text style={styles.headerBrandText} numberOfLines={1}>
+            <Text style={[styles.headerBrandText, { color: palette.textPrimary }]} numberOfLines={1}>
               NTODAY NEWS
             </Text>
           </View>
@@ -241,18 +250,18 @@ export function FullArticleModal({
           <View style={styles.headerRightActions}>
             {/* 1. Existing Share button */}
             <TouchableOpacity
-              style={styles.headerActionBtn}
+              style={[styles.headerActionBtn, { backgroundColor: palette.surfaceElevated }]}
               onPress={handleShare}
               activeOpacity={0.7}
               hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
               accessibilityRole="button"
               accessibilityLabel={isTelugu ? 'షేర్ చేయండి' : 'Share article'}>
-              <Ionicons name="share-social-outline" size={19} color="#FFFFFF" />
+              <Ionicons name="share-social-outline" size={19} color={palette.textPrimary} />
             </TouchableOpacity>
 
             {/* 2. Existing WhatsApp Share button */}
             <TouchableOpacity
-              style={styles.headerActionBtn}
+              style={[styles.headerActionBtn, { backgroundColor: palette.surfaceElevated }]}
               onPress={handleWhatsAppShare}
               activeOpacity={0.7}
               hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
@@ -265,6 +274,12 @@ export function FullArticleModal({
             <TouchableOpacity
               style={[
                 styles.headerListenBtn,
+                !isPlayingThisArticle &&
+                  !isPreparingThisArticle &&
+                  !isPausedThisArticle && {
+                    backgroundColor: palette.surfaceElevated,
+                    borderColor: palette.border,
+                  },
                 (isPlayingThisArticle || isPreparingThisArticle) && styles.headerListenBtnActive,
                 isPausedThisArticle && styles.headerListenBtnPaused,
               ]}
@@ -273,8 +288,24 @@ export function FullArticleModal({
               hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
               accessibilityRole="button"
               accessibilityLabel={listenLabel}>
-              <Ionicons name={listenIcon} size={16} color="#FFFFFF" />
-              <Text style={styles.headerListenText} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+              <Ionicons
+                name={listenIcon}
+                size={16}
+                color={
+                  isPlayingThisArticle || isPreparingThisArticle || isPausedThisArticle
+                    ? '#FFFFFF'
+                    : palette.textPrimary
+                }
+              />
+              <Text
+                style={[
+                  styles.headerListenText,
+                  !isPlayingThisArticle &&
+                    !isPreparingThisArticle &&
+                    !isPausedThisArticle && { color: palette.textPrimary },
+                ]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.1}>
                 {listenLabel}
               </Text>
             </TouchableOpacity>
@@ -308,6 +339,7 @@ export function FullArticleModal({
             style={[
               styles.articleTitle,
               {
+                color: palette.textPrimary,
                 fontSize: Math.round(20 * fontScale),
                 lineHeight: Math.round(28 * fontScale),
               },
@@ -316,7 +348,11 @@ export function FullArticleModal({
           </Text>
 
           {/* Reporter & Metadata Bar */}
-          <View style={styles.reporterMetaBar}>
+          <View
+            style={[
+              styles.reporterMetaBar,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}>
             <View style={styles.reporterInfoLeft}>
               <Image
                 source={require('../../assets/images/ntoday-reporter-mic.png')}
@@ -324,18 +360,24 @@ export function FullArticleModal({
                 resizeMode="contain"
               />
               <View>
-                <Text style={styles.reporterNameText}>{reporterName}</Text>
-                <Text style={styles.reporterDeskText}>{reporterDesk}</Text>
+                <Text style={[styles.reporterNameText, { color: palette.textPrimary }]}>
+                  {reporterName}
+                </Text>
+                <Text style={[styles.reporterDeskText, { color: palette.textMuted }]}>
+                  {reporterDesk}
+                </Text>
               </View>
             </View>
 
             <View style={styles.pubTimeBox}>
-              <Ionicons name="time-outline" size={13} color="#A1A1AA" />
-              <Text style={styles.pubTimeText}>{article.timeAgo || 'Just now'}</Text>
+              <Ionicons name="time-outline" size={13} color={palette.textMuted} />
+              <Text style={[styles.pubTimeText, { color: palette.textMuted }]}>
+                {article.timeAgo || 'Just now'}
+              </Text>
             </View>
           </View>
 
-          <View style={styles.divider} />
+          <View style={[styles.divider, { backgroundColor: palette.border }]} />
 
           {/* Full Telugu Article Paragraphs */}
           <View style={styles.articleBodyContainer}>
@@ -345,6 +387,7 @@ export function FullArticleModal({
                 style={[
                   styles.paragraphText,
                   {
+                    color: palette.textSecondary,
                     fontSize: Math.round(16 * fontScale),
                     lineHeight: Math.round(26 * fontScale),
                   },
@@ -355,19 +398,28 @@ export function FullArticleModal({
           </View>
 
           {/* Bottom Share Box */}
-          <View style={styles.bottomShareCard}>
-            <Text style={styles.bottomShareTitle}>
+          <View
+            style={[
+              styles.bottomShareCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}>
+            <Text style={[styles.bottomShareTitle, { color: palette.textPrimary }]}>
               {isTelugu ? 'ఈ వార్తను మీ మిత్రులతో పంచుకోండి' : 'Share this news story with your friends'}
             </Text>
             <View style={styles.bottomShareBtnRow}>
               <TouchableOpacity
-                style={styles.nativeSharePill}
+                style={[
+                  styles.nativeSharePill,
+                  { backgroundColor: palette.surfaceElevated },
+                ]}
                 onPress={handleShare}
                 activeOpacity={0.8}
                 accessibilityRole="button"
                 accessibilityLabel={isTelugu ? 'షేర్ చేయండి' : 'Share'}>
-                <Ionicons name="share-outline" size={18} color="#FFFFFF" />
-                <Text style={styles.nativeSharePillText}>{isTelugu ? 'షేర్ చేయండి' : 'Share'}</Text>
+                <Ionicons name="share-outline" size={18} color={palette.textPrimary} />
+                <Text style={[styles.nativeSharePillText, { color: palette.textPrimary }]}>
+                  {isTelugu ? 'షేర్ చేయండి' : 'Share'}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -396,9 +448,17 @@ export function FullArticleModal({
           </View>
 
           {/* Dismiss button at bottom */}
-          <TouchableOpacity style={styles.dismissBtn} onPress={handleCloseModal} activeOpacity={0.8}>
-            <Ionicons name="arrow-back" size={16} color="#FFFFFF" />
-            <Text style={styles.dismissBtnText}>{isTelugu ? 'ఫీడ్‌కి తిరిగి వెళ్లండి' : 'Back to Feed'}</Text>
+          <TouchableOpacity
+            style={[
+              styles.dismissBtn,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+            onPress={handleCloseModal}
+            activeOpacity={0.8}>
+            <Ionicons name="arrow-back" size={16} color={palette.textPrimary} />
+            <Text style={[styles.dismissBtnText, { color: palette.textPrimary }]}>
+              {isTelugu ? 'ఫీడ్‌కి తిరిగి వెళ్లండి' : 'Back to Feed'}
+            </Text>
           </TouchableOpacity>
         </ScrollView>
 

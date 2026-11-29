@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage } from '@/context/LanguageContext';
+import { usePreferences } from '@/context/PreferencesContext';
 
 export type FeedFilterType = 'latest' | 'unread' | 'feedback';
 
@@ -25,6 +26,8 @@ export function TopHeader({
 }: TopHeaderProps) {
   const insets = useSafeAreaInsets();
   const { isTelugu: ctxIsTelugu, t, toggleLanguage } = useLanguage();
+  const { resolvedAppearance } = usePreferences();
+  const isLight = resolvedAppearance === 'light';
   const isTelugu = propIsTelugu !== undefined ? propIsTelugu : ctxIsTelugu;
 
   const handleLangPress = () => {
@@ -36,15 +39,29 @@ export function TopHeader({
   };
 
   return (
-    <View style={[styles.headerContainer, { paddingTop: Math.max(insets.top, 8) }]}>
+    <View
+      style={[
+        styles.headerContainer,
+        {
+          paddingTop: Math.max(insets.top, 8),
+          backgroundColor: isLight ? '#FFFFFF' : '#121214',
+          borderBottomColor: isLight ? '#E2E8F0' : '#26262a',
+        },
+      ]}>
       {/* 1. Left: Profile Icon + Enlarged NToday News Logo */}
       <View style={styles.leftSection}>
         <TouchableOpacity
-          style={styles.userButton}
+          style={[
+            styles.userButton,
+            isLight && {
+              backgroundColor: '#F1F5F9',
+              borderColor: '#CBD5E1',
+            },
+          ]}
           onPress={onUserPress}
           activeOpacity={0.7}
           accessibilityLabel="User Profile and Settings">
-          <Ionicons name="person-outline" size={18} color="#FFFFFF" />
+          <Ionicons name="person-outline" size={18} color={isLight ? '#0F172A' : '#FFFFFF'} />
         </TouchableOpacity>
 
         <Image
@@ -56,14 +73,30 @@ export function TopHeader({
       </View>
 
       {/* 2. Center: Segmented Filter Capsule (News | Unread) */}
-      <View style={styles.segmentedContainer}>
+      <View
+        style={[
+          styles.segmentedContainer,
+          isLight && {
+            backgroundColor: '#F1F5F9',
+            borderColor: '#E2E8F0',
+          },
+        ]}>
         {/* News */}
         <TouchableOpacity
-          style={[styles.segmentPill, activeFilter === 'latest' && styles.segmentPillActive]}
+          style={[
+            styles.segmentPill,
+            activeFilter === 'latest' &&
+              (isLight ? styles.segmentPillActiveLight : styles.segmentPillActive),
+          ]}
           onPress={() => onFilterChange('latest')}
           activeOpacity={0.8}>
           <Text
-            style={[styles.segmentText, activeFilter === 'latest' && styles.segmentTextActive]}
+            style={[
+              styles.segmentText,
+              isLight && { color: '#475569' },
+              activeFilter === 'latest' &&
+                (isLight ? styles.segmentTextActiveLight : styles.segmentTextActive),
+            ]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.1}>
             {t.newsTab}
@@ -72,11 +105,20 @@ export function TopHeader({
 
         {/* Unread with Red Badge */}
         <TouchableOpacity
-          style={[styles.segmentPill, activeFilter === 'unread' && styles.segmentPillActive]}
+          style={[
+            styles.segmentPill,
+            activeFilter === 'unread' &&
+              (isLight ? styles.segmentPillActiveLight : styles.segmentPillActive),
+          ]}
           onPress={() => onFilterChange('unread')}
           activeOpacity={0.8}>
           <Text
-            style={[styles.segmentText, activeFilter === 'unread' && styles.segmentTextActive]}
+            style={[
+              styles.segmentText,
+              isLight && { color: '#475569' },
+              activeFilter === 'unread' &&
+                (isLight ? styles.segmentTextActiveLight : styles.segmentTextActive),
+            ]}
             numberOfLines={1}
             maxFontSizeMultiplier={1.1}>
             {t.unreadTab}
@@ -93,20 +135,34 @@ export function TopHeader({
 
       {/* 3. Right: Smooth Capsule [తె / A] Language Toggle */}
       <TouchableOpacity
-        style={styles.langPill}
+        style={[
+          styles.langPill,
+          isLight && {
+            backgroundColor: '#F1F5F9',
+            borderColor: '#CBD5E1',
+          },
+        ]}
         activeOpacity={0.75}
         onPress={handleLangPress}
         accessibilityLabel={isTelugu ? 'Switch language to English' : 'Switch language to Telugu'}>
         <View style={[styles.langSegment, isTelugu && styles.langSegmentActive]}>
           <Text
-            style={[styles.langText, isTelugu && styles.langTextActive]}
+            style={[
+              styles.langText,
+              isLight && { color: '#475569' },
+              isTelugu && styles.langTextActive,
+            ]}
             maxFontSizeMultiplier={1.0}>
             తె
           </Text>
         </View>
         <View style={[styles.langSegment, !isTelugu && styles.langSegmentActive]}>
           <Text
-            style={[styles.langText, !isTelugu && styles.langTextActive]}
+            style={[
+              styles.langText,
+              isLight && { color: '#475569' },
+              !isTelugu && styles.langTextActive,
+            ]}
             maxFontSizeMultiplier={1.0}>
             A
           </Text>
@@ -170,6 +226,9 @@ const styles = StyleSheet.create({
   segmentPillActive: {
     backgroundColor: '#FFFFFF',
   },
+  segmentPillActiveLight: {
+    backgroundColor: '#0F172A',
+  },
   segmentText: {
     color: '#A1A1AA',
     fontSize: 12.5,
@@ -177,6 +236,10 @@ const styles = StyleSheet.create({
   },
   segmentTextActive: {
     color: '#09090B',
+    fontWeight: '800',
+  },
+  segmentTextActiveLight: {
+    color: '#FFFFFF',
     fontWeight: '800',
   },
   badgeRed: {

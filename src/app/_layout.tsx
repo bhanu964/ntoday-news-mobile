@@ -1,4 +1,4 @@
-import { DarkTheme, ThemeProvider, Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
@@ -6,7 +6,7 @@ import { useFonts } from 'expo-font';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LanguageProvider } from '@/context/LanguageContext';
-import { PreferencesProvider } from '@/context/PreferencesContext';
+import { PreferencesProvider, usePreferences } from '@/context/PreferencesContext';
 import { LaunchSplashOverlay } from '@/components/LaunchSplashOverlay';
 import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 
@@ -17,6 +17,42 @@ if (Platform.OS !== 'web') {
   } catch {
     // Ignore on platforms where setOptions is unavailable
   }
+}
+
+function RootShell({
+  assetsReady,
+  onSplashImageReady,
+}: {
+  assetsReady: boolean;
+  onSplashImageReady: () => void;
+}) {
+  const { resolvedAppearance } = usePreferences();
+  const isLight = resolvedAppearance === 'light';
+
+  return (
+    <ThemeProvider value={isLight ? DefaultTheme : DarkTheme}>
+      <View
+        style={[
+          styles.webOuter,
+          { backgroundColor: isLight ? '#F1F5F9' : '#09090b' },
+        ]}>
+        <View style={styles.webInner}>
+          {assetsReady ? (
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="index" options={{ headerShown: false }} />
+            </Stack>
+          ) : (
+            <View style={{ flex: 1, backgroundColor: '#0E3C8C' }} />
+          )}
+          {assetsReady ? <AppUpdateBanner /> : null}
+          <LaunchSplashOverlay
+            readyToStartTimer={assetsReady}
+            onImageReady={onSplashImageReady}
+          />
+        </View>
+      </View>
+    </ThemeProvider>
+  );
 }
 
 export default function RootLayout() {
@@ -75,24 +111,10 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <LanguageProvider>
         <PreferencesProvider>
-          <ThemeProvider value={DarkTheme}>
-          <View style={styles.webOuter}>
-            <View style={styles.webInner}>
-              {assetsReady ? (
-                <Stack screenOptions={{ headerShown: false }}>
-                  <Stack.Screen name="index" options={{ headerShown: false }} />
-                </Stack>
-              ) : (
-                <View style={{ flex: 1, backgroundColor: '#0E3C8C' }} />
-              )}
-              {assetsReady ? <AppUpdateBanner /> : null}
-              <LaunchSplashOverlay
-                readyToStartTimer={assetsReady}
-                onImageReady={() => setSplashImageReady(true)}
-              />
-            </View>
-          </View>
-          </ThemeProvider>
+          <RootShell
+            assetsReady={assetsReady}
+            onSplashImageReady={() => setSplashImageReady(true)}
+          />
         </PreferencesProvider>
       </LanguageProvider>
     </SafeAreaProvider>

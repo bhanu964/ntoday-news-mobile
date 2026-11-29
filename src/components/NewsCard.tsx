@@ -177,6 +177,7 @@ export function NewsCard({
   const [hasLiked, setHasLiked] = useState(article.isLiked ?? false);
   const [hasDisliked, setHasDisliked] = useState(article.isDisliked ?? false);
   const [dislikes, setDislikes] = useState(article.dislikesCount || 0);
+  const [viewsCount, setViewsCount] = useState(article.viewsCount || 0);
   const [isBookmarked, setIsBookmarked] = useState(article.isBookmarked ?? false);
   const [showCommentsModal, setShowCommentsModal] = useState(false);
   const [showFullArticleModal, setShowFullArticleModal] = useState(false);
@@ -193,6 +194,7 @@ export function NewsCard({
   useEffect(() => {
     setLikes(article.likesCount || 0);
     setDislikes(article.dislikesCount || 0);
+    setViewsCount(article.viewsCount || 0);
     setHasLiked(article.isLiked ?? false);
     setHasDisliked(article.isDisliked ?? false);
     setIsBookmarked(article.isBookmarked ?? false);
@@ -201,7 +203,7 @@ export function NewsCard({
     if (article.comments) {
       setComments(article.comments);
     }
-  }, [article.id, article.likesCount, article.dislikesCount, article.isLiked, article.isDisliked, article.isBookmarked, article.commentsCount, article.comments]);
+  }, [article.id, article.likesCount, article.dislikesCount, article.viewsCount, article.isLiked, article.isDisliked, article.isBookmarked, article.commentsCount, article.comments]);
 
   // Dynamic on-demand translation to English when English mode is active
   useEffect(() => {
@@ -577,14 +579,32 @@ export function NewsCard({
           {/* Highly Visible Read More Button - anchored neatly below clipped textWrapper */}
           <View style={styles.readMoreRow}>
             <TouchableOpacity
-              style={styles.readMorePill}
+              style={[
+                styles.readMorePill,
+                colorScheme === 'light' && {
+                  backgroundColor: '#F1F5F9',
+                  borderColor: '#CBD5E1',
+                },
+              ]}
               onPress={() => {
                 setShowFullArticleModal(true);
-                void NtodayApiService.fetchArticleById(article.id);
+                NtodayApiService.fetchArticleById(article.id)
+                  .then((fresh) => {
+                    if (fresh && typeof fresh.viewsCount === 'number') {
+                      setViewsCount(fresh.viewsCount);
+                    }
+                  })
+                  .catch(() => {});
               }}
               activeOpacity={0.75}
               hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}>
-              <Text style={styles.readMorePillText} numberOfLines={1} maxFontSizeMultiplier={1.15}>
+              <Text
+                style={[
+                  styles.readMorePillText,
+                  colorScheme === 'light' && { color: '#0F172A' },
+                ]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}>
                 {t.readMore}
               </Text>
               <Ionicons name="arrow-forward-circle" size={16} color="#E50914" />
@@ -601,6 +621,9 @@ export function NewsCard({
             <Ionicons name="time-outline" size={13} color={theme.textMuted} />
             <Text style={[styles.metaTimeText, { color: theme.textMuted }]} numberOfLines={1} maxFontSizeMultiplier={1.15}>
               {formatMetaTime(article.publishedAt, article.timeAgo)}
+              {viewsCount > 0
+                ? ` · ${formatCount(viewsCount)} ${isTelugu ? 'వీక్షణలు' : 'views'}`
+                : ''}
               {isExternalSource ? ` · ${sourceName}` : ''}
             </Text>
           </View>

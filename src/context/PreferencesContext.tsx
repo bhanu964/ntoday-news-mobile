@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { useColorScheme as useSystemColorScheme } from 'react-native';
+import { Appearance, Platform, useColorScheme as useSystemColorScheme } from 'react-native';
 import {
   AppearanceMode,
   FeedPreferences,
@@ -152,6 +152,17 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
         ? 'light'
         : 'dark'
       : preferences.appearance;
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    try {
+      Appearance.setColorScheme?.(
+        preferences.appearance === 'system' ? 'unspecified' : preferences.appearance
+      );
+    } catch {
+      // Fallback safely on platforms/runtimes without native override support
+    }
+  }, [preferences.appearance]);
 
   const palette = resolvedAppearance === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
   const fontScale = FONT_SCALE_MAP[preferences.fontSize] ?? 1.0;

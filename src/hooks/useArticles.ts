@@ -30,6 +30,7 @@ export function useArticles(options: UseArticlesOptions = {}) {
   const isMountedRef = useRef(true);
   const activeRequestIdRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  const lastForegroundSyncRef = useRef(0);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -188,15 +189,50 @@ export function useArticles(options: UseArticlesOptions = {}) {
     }
   }, [categoryId, isBreaking, searchQuery, autoFetch]);
 
-  // Auto-retry when returning to foreground if initial live load failed or list is empty
+  // Auto-retry when empty OR silently sync updated counts from server when returning to foreground
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active' && autoFetch && (error || isFallback) && articles.length === 0) {
+      if (nextState !== 'active' || !autoFetch) return;
+      if ((error || isFallback) && articles.length === 0) {
         fetchArticlesData(1, true);
+        return;
+      }
+
+      const now = Date.now();
+      if (articles.length > 0 && now - lastForegroundSyncRef.current > 12000) {
+        lastForegroundSyncRef.current = now;
+        ArticlesService.fetchArticles({
+          categoryId,
+          isBreaking,
+          searchQuery,
+          page: 1,
+          forceRefresh: true,
+        })
+          .then((res) => {
+            if (!isMountedRef.current || res.articles.length === 0) return;
+            const byId = new Map(res.articles.map((a) => [a.id, a]));
+            setArticles((prev) =>
+              prev.map((item) => {
+                const fresh = byId.get(item.id);
+                if (!fresh) return item;
+                return {
+                  ...item,
+                  likesCount: fresh.likesCount,
+                  dislikesCount: fresh.dislikesCount,
+                  commentsCount: Math.max(fresh.commentsCount, item.commentsCount || 0),
+                  viewsCount: fresh.viewsCount ?? item.viewsCount,
+                  isLiked: typeof fresh.isLiked === 'boolean' ? fresh.isLiked : item.isLiked,
+                  isDisliked:
+                    typeof fresh.isDisliked === 'boolean' ? fresh.isDisliked : item.isDisliked,
+                };
+              })
+            );
+          })
+          .catch(() => {});
       }
     });
     return () => sub.remove();
-  }, [autoFetch, error, isFallback, articles.length, fetchArticlesData]);
+  }, [autoFetch, error, isFallback, articles.length, categoryId, isBreaking, searchQuery, fetchArticlesData]);
 
   // Whenever user switches language to English, translate loaded articles progressively
   useEffect(() => {

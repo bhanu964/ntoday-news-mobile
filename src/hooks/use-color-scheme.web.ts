@@ -1,21 +1,16 @@
 import { useEffect, useState } from 'react';
-import { useColorScheme as useRNColorScheme } from 'react-native';
+import { usePreferences } from '@/context/PreferencesContext';
 
 /**
- * To support static rendering, this value needs to be re-calculated on the client side for web
+ * Web hydration-safe wrapper that respects in-app Appearance preference.
  */
-export function useColorScheme() {
+export function useColorScheme(): 'light' | 'dark' {
   const [hasHydrated, setHasHydrated] = useState(false);
+  const { resolvedAppearance } = usePreferences();
 
   useEffect(() => {
     setHasHydrated(true);
   }, []);
 
-  const colorScheme = useRNColorScheme();
-
-  if (hasHydrated) {
-    return colorScheme;
-  }
-
-  return 'light';
+  return hasHydrated ? resolvedAppearance : 'light';
 }

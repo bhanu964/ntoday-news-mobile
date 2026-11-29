@@ -77,21 +77,24 @@ export const AccountService = {
     }
 
     const resolved: NewsArticle[] = [];
+    const missingIds: string[] = [];
     for (const id of ids) {
       const cached = byId.get(id);
       if (cached) {
         resolved.push(cached);
+      } else {
+        missingIds.push(id);
       }
     }
 
-    // If none resolved from cache, attempt fetching the latest page once to hydrate
-    if (resolved.length === 0) {
+    // Hydrate any missing items directly via REST API (/api/v1/news/{id})
+    if (missingIds.length > 0) {
       try {
-        const live = await ArticlesService.fetchArticles({ limit: 20 });
-        for (const art of live.articles) {
-          if (ids.includes(art.id)) {
-            resolved.push(art);
-          }
+        const fetched = await Promise.all(
+          missingIds.slice(0, 12).map((id) => ArticlesService.fetchArticleById(id).catch(() => null))
+        );
+        for (const art of fetched) {
+          if (art) resolved.push(art);
         }
       } catch {
         // Keep available items cleanly

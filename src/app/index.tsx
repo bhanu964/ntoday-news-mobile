@@ -30,11 +30,14 @@ import { useArticles } from '@/hooks/useArticles';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useLikes } from '@/hooks/useLikes';
 import { useLanguage } from '@/context/LanguageContext';
+import { usePreferences } from '@/context/PreferencesContext';
 
 export default function MainAppScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { isTelugu, t, toggleLanguage } = useLanguage();
+  const { palette, resolvedAppearance } = usePreferences();
+  const isLight = resolvedAppearance === 'light';
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [activeFilter, setActiveFilter] = useState<FeedFilterType>('latest');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -222,16 +225,23 @@ export default function MainAppScreen() {
   }, [refresh]);
 
   return (
-    <View style={styles.container}>
-      {/* Solid black status bar area – photo starts cleanly below it, like Way2News */}
-      <View style={{ height: insets.top, backgroundColor: '#000000', width: '100%' }} />
-      <StatusBar style="light" />
+    <View style={[styles.container, { backgroundColor: palette.background }]}>
+      {/* Status bar area adapts smoothly between Dark & Light mode */}
+      <View
+        style={{
+          height: insets.top,
+          backgroundColor: isLight ? '#FFFFFF' : '#000000',
+          width: '100%',
+        }}
+      />
+      <StatusBar style={isLight ? 'dark' : 'light'} />
 
       {/* 1. TOP HEADER OVERLAY (Hidden on app open; smoothly slides down on single-tap, like Way2News) */}
       <Animated.View
         pointerEvents={isChromeVisible && (activeTab === 'home' || activeTab === 'feed') ? 'auto' : 'none'}
         style={[
           styles.headerOverlay,
+          { backgroundColor: isLight ? '#FFFFFF' : '#121214' },
           {
             transform: [
               {
@@ -292,7 +302,7 @@ export default function MainAppScreen() {
         ]}
         onLayout={handleLayout}>
         {containerHeight <= 0 ? (
-          <View style={{ flex: 1, backgroundColor: '#121214' }} />
+          <View style={{ flex: 1, backgroundColor: palette.background }} />
         ) : (
           <>
             {activeTab === 'home' &&
@@ -307,14 +317,14 @@ export default function MainAppScreen() {
                     size={56}
                     color="#E50914"
                   />
-                  <Text style={styles.emptyFeedTitle}>
+                  <Text style={[styles.emptyFeedTitle, { color: palette.textPrimary }]}>
                     {error
                       ? t.networkErrorTitle
                       : activeFilter === 'unread'
                       ? t.allCaughtUpTitle
                       : t.noNewsTitle}
                   </Text>
-                  <Text style={styles.emptyFeedSubtitle}>
+                  <Text style={[styles.emptyFeedSubtitle, { color: palette.textMuted }]}>
                     {error
                       ? t.networkErrorSubtitle
                       : activeFilter === 'unread'
@@ -445,8 +455,8 @@ export default function MainAppScreen() {
         animationType="slide"
         presentationStyle="fullScreen"
         onRequestClose={() => setShowAccountModal(false)}>
-        <View style={styles.accountModalWrapper}>
-          <View style={styles.accountModalContainer}>
+        <View style={[styles.accountModalWrapper, { backgroundColor: palette.background }]}>
+          <View style={[styles.accountModalContainer, { backgroundColor: palette.background }]}>
             <AccountView isTelugu={isTelugu} onBack={() => setShowAccountModal(false)} />
           </View>
         </View>

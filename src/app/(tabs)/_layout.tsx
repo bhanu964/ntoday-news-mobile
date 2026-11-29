@@ -3,24 +3,27 @@ import { StyleSheet, Platform } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useLanguage } from '@/context/LanguageContext';
+import { usePreferences } from '@/context/PreferencesContext';
 
 export default function TabLayout() {
   const { isTelugu } = useLanguage();
+  const { resolvedAppearance } = usePreferences();
+  const isLight = resolvedAppearance === 'light';
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: '#09090B',
-          borderTopColor: '#27272a',
+          backgroundColor: isLight ? '#FFFFFF' : '#09090B',
+          borderTopColor: isLight ? '#E2E8F0' : '#27272a',
           borderTopWidth: StyleSheet.hairlineWidth,
           height: Platform.OS === 'ios' ? 84 : 62,
           paddingBottom: Platform.OS === 'ios' ? 24 : 8,
           paddingTop: 8,
         },
-        tabBarActiveTintColor: '#FFFFFF',
-        tabBarInactiveTintColor: '#71717A',
+        tabBarActiveTintColor: isLight ? '#0F172A' : '#FFFFFF',
+        tabBarInactiveTintColor: isLight ? '#64748B' : '#71717A',
         tabBarLabelStyle: {
           fontSize: 10,
           fontWeight: '700',

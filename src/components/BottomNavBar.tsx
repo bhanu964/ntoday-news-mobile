@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'rea
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage } from '@/context/LanguageContext';
+import { usePreferences } from '@/context/PreferencesContext';
 
 export type TabKey = 'home' | 'live' | 'feed' | 'videos' | 'explore';
 
@@ -27,6 +28,8 @@ export function BottomNavBar({
 }: BottomNavBarProps) {
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
+  const { resolvedAppearance } = usePreferences();
+  const isLight = resolvedAppearance === 'light';
 
   const handleHome = () => {
     if (onHomePress) {
@@ -51,7 +54,15 @@ export function BottomNavBar({
   };
 
   return (
-    <View style={[styles.navContainer, { paddingBottom: Math.max(insets.bottom, 6) }]}>
+    <View
+      style={[
+        styles.navContainer,
+        {
+          paddingBottom: Math.max(insets.bottom, 6),
+          backgroundColor: isLight ? '#FFFFFF' : '#0E0E12',
+          borderTopColor: isLight ? '#E2E8F0' : '#25252B',
+        },
+      ]}>
       {/* 1. Left: Home (Back to Top / Home) */}
       <TouchableOpacity
         style={styles.navItem}
@@ -59,13 +70,19 @@ export function BottomNavBar({
         activeOpacity={0.7}
         hitSlop={{ top: 10, bottom: 10, left: 15, right: 15 }}
         accessibilityLabel="Home">
-        <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
-        <Text style={styles.navLabel}>{t.homeBtn}</Text>
+        <Ionicons name="arrow-back" size={22} color={isLight ? '#0F172A' : '#FFFFFF'} />
+        <Text style={[styles.navLabel, isLight && { color: '#475569' }]}>{t.homeBtn}</Text>
       </TouchableOpacity>
 
       {/* 2. Middle: Creative News+ Pill Button (Custom branded touch) */}
       <TouchableOpacity
-        style={styles.newsPlusPill}
+        style={[
+          styles.newsPlusPill,
+          isLight && {
+            backgroundColor: '#E50914',
+            borderColor: '#E50914',
+          },
+        ]}
         onPress={handleNewsPlus}
         activeOpacity={0.85}
         accessibilityLabel="News Categories and Topics">
@@ -84,9 +101,14 @@ export function BottomNavBar({
         {isReloading ? (
           <ActivityIndicator size="small" color="#E50914" style={{ height: 22 }} />
         ) : (
-          <Ionicons name="reload" size={21} color="#FFFFFF" />
+          <Ionicons name="reload" size={21} color={isLight ? '#0F172A' : '#FFFFFF'} />
         )}
-        <Text style={[styles.navLabel, isReloading && { color: '#E50914' }]}>
+        <Text
+          style={[
+            styles.navLabel,
+            isLight && { color: '#475569' },
+            isReloading && { color: '#E50914' },
+          ]}>
           {isReloading ? t.loadingBtn : t.reloadBtn}
         </Text>
       </TouchableOpacity>

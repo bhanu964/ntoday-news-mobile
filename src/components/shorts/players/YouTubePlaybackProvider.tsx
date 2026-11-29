@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getWebViewComponent, MOBILE_CHROMIUM_UA } from './webViewAvailability';
@@ -11,6 +11,7 @@ function buildYouTubeEmbedHtml(videoId: string, isMuted: boolean): string {
 <html>
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
   html,body,#wrap{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
   iframe{width:100%;height:100%;border:0;}
@@ -66,26 +67,40 @@ export function YouTubePlaybackProvider({
   onTogglePlayPause,
 }: VideoPlaybackProviderProps) {
   const webViewRef = useRef<any>(null);
+  const [useDirectUriFallback, setUseDirectUriFallback] = useState(false);
   const videoId = short.providerVideoId || '';
   const NativeWebView = getWebViewComponent();
 
   useEffect(() => {
-    if (webViewRef.current) {
-      try {
+    setUseDirectUriFallback(false);
+  }, [short.id]);
+
+  useEffect(() => {
+    if (!webViewRef.current) return;
+    try {
+      if (useDirectUriFallback) {
+        const muteCmd = isMuted ? 'mute' : 'unMute';
+        const playCmd = isPaused ? 'pauseVideo' : 'playVideo';
         webViewRef.current.injectJavaScript(
-          `window.ntSetMuted && window.ntSetMuted(${isMuted ? 'true' : 'false'}); true;`
+          `(function(){try{window.postMessage(JSON.stringify({event:'command',func:'${muteCmd}',args:[]}),'*');window.postMessage(JSON.stringify({event:'command',func:'${playCmd}',args:[]}),'*');}catch(e){}})(); true;`
         );
+      } else {
         webViewRef.current.injectJavaScript(
-          `window.ntSetPaused && window.ntSetPaused(${isPaused ? 'true' : 'false'}); true;`
+          `window.ntSetMuted && window.ntSetMuted(${isMuted ? 'true' : 'false'}); window.ntSetPaused && window.ntSetPaused(${isPaused ? 'true' : 'false'}); true;`
         );
-      } catch {
-        // Ignore bridge timing before iframe initialization
       }
+    } catch {
+      // Ignore bridge timing before iframe initialization
     }
-  }, [isMuted, isPaused]);
+  }, [isMuted, isPaused, useDirectUriFallback]);
+
+  useEffect(() => {
+    if (!videoId) {
+      onError('Missing YouTube video ID');
+    }
+  }, [videoId, onError]);
 
   if (!videoId) {
-    onError('Missing YouTube video ID');
     return null;
   }
 
@@ -110,15 +125,26 @@ export function YouTubePlaybackProvider({
     return null;
   }
 
+  const safeId = encodeURIComponent(videoId);
+  const directEmbedSource = {
+    uri: `https://www.youtube-nocookie.com/embed/${safeId}?autoplay=1&mute=${isMuted ? 1 : 0}&playsinline=1&enablejsapi=1&rel=0&modestbranding=1&controls=1`,
+    headers: { Referer: 'https://ntodaynews.com/' },
+  };
+
   return (
     <View style={StyleSheet.absoluteFill}>
       <NativeWebView
+        key={useDirectUriFallback ? `yt-uri-${videoId}` : `yt-html-${videoId}`}
         ref={webViewRef}
         style={styles.webview}
-        source={{
-          html: buildYouTubeEmbedHtml(videoId, isMuted),
-          baseUrl: 'https://ntodaynews.com',
-        }}
+        source={
+          useDirectUriFallback
+            ? directEmbedSource
+            : {
+                html: buildYouTubeEmbedHtml(videoId, isMuted),
+                baseUrl: 'https://ntodaynews.com',
+              }
+        }
         userAgent={MOBILE_CHROMIUM_UA}
         androidLayerType="hardware"
         mixedContentMode="compatibility"
@@ -130,14 +156,18 @@ export function YouTubePlaybackProvider({
         allowsFullscreenVideo={false}
         setSupportMultipleWindows={false}
         onShouldStartLoadWithRequest={(req: any) => {
+          if (req && req.isTopFrame === false) return true;
           const u = String(req?.url || '');
           return (
             u === 'about:blank' ||
             u.startsWith('https://ntodaynews.com') ||
             u.includes('youtube.com') ||
             u.includes('youtube-nocookie.com') ||
+            u.includes('youtu.be') ||
             u.includes('ytimg.com') ||
-            u.includes('googlevideo.com')
+            u.includes('googlevideo.com') ||
+            u.includes('gstatic.com') ||
+            u.includes('googleapis.com')
           );
         }}
         onLoadEnd={onReady}
@@ -147,6 +177,11 @@ export function YouTubePlaybackProvider({
             const msg = JSON.parse(event?.nativeEvent?.data || '{}');
             if (msg.type === 'ready') onReady();
             if (msg.type === 'error') {
+              const code = Number(msg.code);
+              if (!useDirectUriFallback && (code === 153 || code === 150 || code === 101)) {
+                setUseDirectUriFallback(true);
+                return;
+              }
               onError(`YouTube embed blocked or unavailable (code ${msg.code ?? 'unknown'})`);
             }
           } catch {
@@ -155,13 +190,15 @@ export function YouTubePlaybackProvider({
         }}
       />
 
-      <Pressable style={styles.tapZone} onPress={onTogglePlayPause}>
-        {isPaused ? (
-          <View style={styles.pausedBadge}>
-            <Ionicons name="play" size={32} color="#FFFFFF" style={{ marginLeft: 3 }} />
-          </View>
-        ) : null}
-      </Pressable>
+      {!useDirectUriFallback ? (
+        <Pressable style={styles.tapZone} onPress={onTogglePlayPause}>
+          {isPaused ? (
+            <View style={styles.pausedBadge}>
+              <Ionicons name="play" size={32} color="#FFFFFF" style={{ marginLeft: 3 }} />
+            </View>
+          ) : null}
+        </Pressable>
+      ) : null}
     </View>
   );
 }

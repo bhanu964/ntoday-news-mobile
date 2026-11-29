@@ -236,11 +236,13 @@ export function ShortVideoPlayer({
           <Ionicons name="videocam-outline" size={38} color="#E50914" />
           <Text style={styles.errorTitle}>
             {isTelugu
-              ? 'ఇన్‌లైన్ ప్లేయర్ కోసం అప్‌డేట్ చేసిన APK అవసరం'
-              : 'New App Build Required for Inline Player'}
+              ? 'ఇది పాత APK వెర్షన్ — కొత్త Preview APK ఇన్‌స్టాల్ చేయండి'
+              : 'Older APK Installed — Install Latest Preview APK'}
           </Text>
           <Text style={styles.errorSubtitle}>
-            {webViewCheck.method}
+            {isTelugu
+              ? `పాత యాప్ బైనరీలో WebView లేదు (${webViewCheck.method}). OTA అప్‌డేట్‌తో నేటివ్ WebView రాదు — దయచేసి కొత్త APK ఇన్‌స్టాల్ చేయండి.`
+              : `This installed APK lacks native WebView (${webViewCheck.method}). OTA updates cannot add native WebView — install the latest APK build.`}
           </Text>
           {short.originalUrl ? (
             <TouchableOpacity

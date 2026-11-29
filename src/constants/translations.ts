@@ -15,10 +15,10 @@ export const TRANSLATIONS = {
     readMore: 'మరింత చదవండి',
     pagesLabel: 'Pages',
     translating: 'అనువదిస్తోంది...',
-    bookmarksActive: 'బుక్‌మార్క్స్ మోడ్',
+    bookmarksActive: 'సేవ్ చేసినవి',
     bookmarksActiveMsg: 'సేవ్ చేసిన వార్తలను చూపిస్తున్నాము.',
     allNewsMsg: 'తిరిగి పూర్తి వార్తలకు వచ్చారు.',
-    savedBookmarksBanner: '🔖 సేవ్ చేసిన బుక్‌మార్క్స్',
+    savedBookmarksBanner: '🔖 సేవ్ చేసినవి',
     categoryBanner: '📂 కేటగిరీ: ',
 
     // Empty Feed & Error Retry
@@ -32,15 +32,15 @@ export const TRANSLATIONS = {
     viewAllBtn: 'అన్ని వార్తలను చూడండి (View All)',
 
     // Card Toolbar & Alerts
-    savedToBookmarks: 'బుక్‌మార్క్‌లలో సేవ్ చేయబడింది',
-    removedFromBookmarks: 'బుక్‌మార్క్‌ల నుండి తొలగించబడింది',
+    savedToBookmarks: 'సేవ్ చేసినవిలో సేవ్ చేయబడింది',
+    removedFromBookmarks: 'సేవ్ చేసినవి నుండి తొలగించబడింది',
     sharePrompt: 'పూర్తి వివరాలు NTODAY NEWS లో చదవండి:',
 
     // Comments Modal
     commentsTitle: 'వ్యాఖ్యలు (Comments)',
-    commentsEmptyTitle: 'మొదటి వ్యాఖ్యను మీరే రాయండి!',
-    commentsEmptySubtitle: 'మీ అభిప్రాయాన్ని అందరితో పంచుకోండి.',
-    commentsPlaceholder: 'మీ అభిప్రాయాన్ని రాయండి (గరిష్టంగా 500 అక్షరాలు)...',
+    commentsEmptyTitle: 'మొదటి వ్యాఖ్యను మీరే రాయండి! మీ అభిప్రాయాన్ని పంచుకోండి.',
+    commentsEmptySubtitle: '',
+    commentsPlaceholder: 'మీ అభిప్రాయాన్ని రాయండి...',
     commentsReaderName: 'నేను (మీరు)',
     commentsRateLimitTitle: 'పరిమితి మించింది',
     commentsRateLimitMsg: 'దయచేసి కొద్దిసేపు ఆగి కామెంట్ చేయండి (1 నిమిషంలో గరిష్టంగా 3 కామెంట్లు మాత్రమే).',
@@ -90,7 +90,7 @@ export const TRANSLATIONS = {
     readingHistory: 'చదివిన వార్తలు',
     myComments: 'నా వ్యాఖ్యలు',
     savedSection: 'సేవ్ చేసినవి',
-    savedBookmarks: 'బుక్‌మార్క్స్',
+    savedBookmarks: 'సేవ్ చేసినవి',
     savedShorts: 'సేవ్ చేసిన షార్ట్స్',
     preferencesSection: 'నా ప్రాధాన్యతలు',
     feedAndContent: 'ఫీడ్ & కంటెంట్',
@@ -133,10 +133,10 @@ export const TRANSLATIONS = {
     readMore: 'Read More',
     pagesLabel: 'Pages',
     translating: 'Translating...',
-    bookmarksActive: 'Bookmarks Mode',
+    bookmarksActive: 'Saved',
     bookmarksActiveMsg: 'Showing your saved stories.',
     allNewsMsg: 'Returned to the complete news feed.',
-    savedBookmarksBanner: '🔖 Saved Bookmarks',
+    savedBookmarksBanner: '🔖 Saved',
     categoryBanner: '📂 Category: ',
 
     // Empty Feed & Error Retry
@@ -150,15 +150,15 @@ export const TRANSLATIONS = {
     viewAllBtn: 'View All Stories',
 
     // Card Toolbar & Alerts
-    savedToBookmarks: 'Saved to Bookmarks',
-    removedFromBookmarks: 'Removed from Bookmarks',
+    savedToBookmarks: 'Saved',
+    removedFromBookmarks: 'Removed from Saved',
     sharePrompt: 'Read the full story on NTODAY NEWS:',
 
     // Comments Modal
     commentsTitle: 'Comments',
-    commentsEmptyTitle: 'Be the first to comment!',
-    commentsEmptySubtitle: 'Share your thoughts with the community.',
-    commentsPlaceholder: 'Write your comment (max 500 characters)...',
+    commentsEmptyTitle: 'Be the first to comment! Share your thoughts with the community.',
+    commentsEmptySubtitle: '',
+    commentsPlaceholder: 'Write your comment...',
     commentsReaderName: 'Reader (You)',
     commentsRateLimitTitle: 'Rate Limit Reached',
     commentsRateLimitMsg: 'Please wait a moment before posting another comment (maximum 3 per minute).',
@@ -208,7 +208,7 @@ export const TRANSLATIONS = {
     readingHistory: 'Reading History',
     myComments: 'My Comments',
     savedSection: 'SAVED',
-    savedBookmarks: 'Bookmarks',
+    savedBookmarks: 'Saved',
     savedShorts: 'Saved Shorts',
     preferencesSection: 'MY PREFERENCES',
     feedAndContent: 'Feed & Content',

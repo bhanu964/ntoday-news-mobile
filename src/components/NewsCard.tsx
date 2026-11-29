@@ -11,6 +11,7 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { NewsArticle, NewsComment } from '@/types/news';
 import { APP_CONFIG } from '@/config/appConfig';
@@ -137,10 +138,14 @@ export function NewsCard({
   const { isTelugu, t } = useLanguage();
   const colorScheme = useColorScheme();
   const theme = colorScheme === 'dark' ? Colors.dark : Colors.light;
+  const insets = useSafeAreaInsets();
 
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const effectiveWidth = cardWidth || (Platform.OS === 'web' ? Math.min(windowWidth, 480) : windowWidth);
   const effectiveHeight = cardHeight || (windowHeight > 0 ? windowHeight - 56 : 700);
+  const actionBarLift = Math.min(26, Math.max(insets.bottom + 6, 16));
+  const actionBarHeight = 58;
+  const bottomReservedHeight = actionBarHeight + actionBarLift + 4;
 
   // Compute fixed template metrics once from effectiveHeight
   const template = computeCardTemplate(effectiveHeight);
@@ -153,7 +158,7 @@ export function NewsCard({
   } = template;
 
   // Dynamic exact body line count so text fills available vertical space without ever overlapping the Read More pill
-  const reservedChromeHeight = 60 + photoHeight + 46 + 40 + (2 * headlineLineHeight + 6);
+  const reservedChromeHeight = bottomReservedHeight + photoHeight + 46 + 40 + (2 * headlineLineHeight + 6);
   const availableBodyHeight = Math.max(80, effectiveHeight - reservedChromeHeight);
   const maxBodyLines = Math.max(4, Math.floor(availableBodyHeight / bodyLineHeight));
 
@@ -462,7 +467,7 @@ export function NewsCard({
       {/* Interactive Card Body: Tap anywhere on photo, text, or meta to toggle header */}
       <Pressable
         onPress={onCardPress}
-        style={[styles.cardInteractiveBody, { height: effectiveHeight - 60 }]}>
+        style={[styles.cardInteractiveBody, { height: effectiveHeight - bottomReservedHeight }]}>
         {/* 1. UPPER SECTION: FIXED PHOTO/VIDEO (Exact height = photoHeight, full width, cover) */}
         <View
           style={[
@@ -565,18 +570,20 @@ export function NewsCard({
         </View>
       </Pressable>
 
-      {/* 5. FIXED SYMMETRICAL ACTION BAR: Like, Dislike, Comment | WhatsApp (Center) | Speaker, Share */}
+      {/* 5. FLOATING ROUNDED SYMMETRICAL ACTION BAR: Like, Dislike, Comment | WhatsApp (Center) | Speaker, Share */}
       <View
         style={[
           styles.actionToolbar,
           {
-            backgroundColor: theme.cardBackground,
-            borderTopColor: theme.border,
+            bottom: actionBarLift,
+            height: actionBarHeight,
+            backgroundColor: colorScheme === 'dark' ? '#1C1C22' : theme.surface,
+            borderColor: colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.1)' : theme.border,
           },
         ]}>
         {/* Left Equal Half (flex: 1): Like, Dislike, Comment */}
         <View style={styles.leftActionGroup}>
-          {/* 1. Like */}
+          {/* 1. Like (increased icon prominence) */}
           <TouchableOpacity
             style={styles.actionItemRow}
             onPress={handleLike}
@@ -585,7 +592,7 @@ export function NewsCard({
             accessibilityLabel={isTelugu ? 'లైక్' : 'Like'}>
             <Ionicons
               name={hasLiked ? 'thumbs-up' : 'thumbs-up-outline'}
-              size={20}
+              size={24}
               color={hasLiked ? theme.brandRedBright : theme.iconColor}
             />
             {likes > 0 ? (
@@ -595,7 +602,7 @@ export function NewsCard({
             ) : null}
           </TouchableOpacity>
 
-          {/* 2. Dislike */}
+          {/* 2. Dislike (increased icon prominence) */}
           <TouchableOpacity
             style={styles.actionItemRow}
             onPress={handleDislike}
@@ -604,7 +611,7 @@ export function NewsCard({
             accessibilityLabel={isTelugu ? 'డిస్‌లైక్' : 'Dislike'}>
             <Ionicons
               name={hasDisliked ? 'thumbs-down' : 'thumbs-down-outline'}
-              size={20}
+              size={24}
               color={hasDisliked ? theme.brandRedBright : theme.iconColor}
             />
             {dislikes > 0 ? (
@@ -621,7 +628,7 @@ export function NewsCard({
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel={isTelugu ? 'కామెంట్లు' : 'Comments'}>
-            <Ionicons name="chatbubble-outline" size={20} color={theme.iconColor} />
+            <Ionicons name="chatbubble-outline" size={21} color={theme.iconColor} />
             {comments.length > 0 ? (
               <Text style={[styles.actionCountText, { color: theme.iconColor }]} maxFontSizeMultiplier={1.1}>
                 {comments.length}
@@ -630,7 +637,7 @@ export function NewsCard({
           </TouchableOpacity>
         </View>
 
-        {/* 4. Exact Center: Prominent Emphasized WhatsApp Share CTA (size 44px, larger 25px icon) */}
+        {/* 4. Exact Center: Prominent Emphasized WhatsApp Share CTA */}
         <View style={styles.centerWhatsAppContainer}>
           <TouchableOpacity
             style={styles.whatsAppCircleBtn}
@@ -638,7 +645,7 @@ export function NewsCard({
             activeOpacity={0.85}
             accessibilityRole="button"
             accessibilityLabel={isTelugu ? 'వాట్సాప్‌లో షేర్ చేయండి' : 'Share via WhatsApp'}>
-            <Ionicons name="logo-whatsapp" size={25} color="#FFFFFF" />
+            <Ionicons name="logo-whatsapp" size={26} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
 
@@ -662,7 +669,7 @@ export function NewsCard({
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel={isTelugu ? 'షేర్ చేయండి' : 'Share article'}>
-            <Ionicons name="arrow-redo" size={21} color={theme.shareBlue} />
+            <Ionicons name="arrow-redo" size={22} color={theme.shareBlue} />
           </TouchableOpacity>
         </View>
       </View>
@@ -672,6 +679,7 @@ export function NewsCard({
         <CardAudioPlayerBar
           snapshot={ttsSnapshot}
           isTelugu={isTelugu}
+          bottomOffset={actionBarLift}
           onTogglePlayPause={handleAudioPlayPause}
           onCycleRate={handleCyclePlaybackRate}
           onSkipBackward={handleSkipBackward}
@@ -860,18 +868,24 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     includeFontPadding: false,
   },
-  // Fixed Symmetrical Action Bar (pinned at bottom: 0 of card, height: 60)
+  // Floating Rounded Action Bar (lifted cleanly above bottom edge with horizontal breathing room)
   actionToolbar: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 60,
+    bottom: 16,
+    left: 12,
+    right: 12,
+    height: 58,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 6,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    elevation: 6,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
     zIndex: 10,
   },
   leftActionGroup: {
@@ -913,7 +927,7 @@ const styles = StyleSheet.create({
   speakerBtnActive: {
     backgroundColor: 'rgba(229, 9, 20, 0.14)',
   },
-  // Centered & Emphasized Primary WhatsApp CTA Button (exact 50% width center)
+  // Centered & Emphasized Primary WhatsApp CTA Button
   centerWhatsAppContainer: {
     width: 56,
     height: '100%',
@@ -922,9 +936,9 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   whatsAppCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: '#25D366',
     alignItems: 'center',
     justifyContent: 'center',

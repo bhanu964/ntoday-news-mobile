@@ -15,6 +15,7 @@ import {
 interface CardAudioPlayerBarProps {
   snapshot: TtsPlaybackSnapshot;
   isTelugu: boolean;
+  bottomOffset?: number;
   onTogglePlayPause: () => void;
   onCycleRate: () => void;
   onSkipBackward: () => void;
@@ -26,6 +27,7 @@ interface CardAudioPlayerBarProps {
 export function CardAudioPlayerBar({
   snapshot,
   isTelugu,
+  bottomOffset = 0,
   onTogglePlayPause,
   onCycleRate,
   onSkipBackward,
@@ -44,7 +46,19 @@ export function CardAudioPlayerBar({
 
   return (
     <View
-      style={styles.barWrapper}
+      style={[
+        styles.barWrapper,
+        bottomOffset > 0 && {
+          bottom: bottomOffset,
+          left: 12,
+          right: 12,
+          height: 58,
+          borderRadius: 20,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: 'rgba(255, 255, 255, 0.12)',
+        },
+      ]}
       accessibilityRole="toolbar"
       accessibilityLabel={isTelugu ? 'వార్త ఆడియో ప్లేయర్' : 'Article audio player'}>
       {/* Slim linear progress track across the very top edge */}

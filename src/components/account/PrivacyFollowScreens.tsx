@@ -155,8 +155,8 @@ export function PrivacySafetyScreen({
           </View>
           <Text style={[styles.infoCopy, { color: palette.textSecondary }]}>
             {isTelugu
-              ? 'మీ బుక్‌మార్క్స్, చదివిన వార్తల జాబితా, ఫీడ్ ఎంపికలు మరియు ప్రాధాన్యతలు మీ పరికరంలో సురక్షితంగా నిల్వ చేయబడతాయి. అవసరమైతే మీరు స్థానిక డేటాను క్లియర్ చేయవచ్చు.'
-              : 'Your bookmarks, reading history, feed choices, and reading preferences are stored locally on your device. You can reset cached reading history and preferences below.'}
+              ? 'మీ సేవ్ చేసిన వార్తలు, చదివిన వార్తల జాబితా, ఫీడ్ ఎంపికలు మరియు ప్రాధాన్యతలు మీ పరికరంలో సురక్షితంగా నిల్వ చేయబడతాయి. అవసరమైతే మీరు స్థానిక డేటాను క్లియర్ చేయవచ్చు.'
+              : 'Your saved stories, reading history, feed choices, and reading preferences are stored locally on your device. You can reset cached reading history and preferences below.'}
           </Text>
           <TouchableOpacity
             style={[styles.secondaryBtn, { borderColor: palette.border }]}
@@ -214,8 +214,8 @@ export function PrivacySafetyScreen({
             </Text>
             <Text style={[styles.modalBody, { color: palette.textSecondary }]}>
               {isTelugu
-                ? 'ఈ చర్య మీ ప్రొఫైల్, బుక్‌మార్క్స్, చదివిన చరిత్ర, సేవ్ చేసిన షార్ట్స్ మరియు ఫీడ్‌బ్యాక్ చరిత్రను ఈ పరికరం నుండి తొలగిస్తుంది.'
-                : 'This will permanently erase your profile, bookmarks, reading history, saved shorts, comments history, and preferences from this device.'}
+                ? 'ఈ చర్య మీ ప్రొఫైల్, సేవ్ చేసిన వార్తలు, చదివిన చరిత్ర, సేవ్ చేసిన షార్ట్స్ మరియు ఫీడ్‌బ్యాక్ చరిత్రను ఈ పరికరం నుండి తొలగిస్తుంది.'
+                : 'This will permanently erase your profile, saved stories, reading history, saved shorts, comments history, and preferences from this device.'}
             </Text>
             <View style={styles.modalActions}>
               <TouchableOpacity

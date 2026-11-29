@@ -398,13 +398,13 @@ export function BookmarksScreen({
     await StorageService.removeBookmark(id);
     setArticles((prev) => prev.filter((a) => a.id !== id));
     onBookmarksChanged();
-    setNotice(isTelugu ? 'బుక్‌మార్క్ తొలగించబడింది.' : 'Bookmark removed.');
+    setNotice(isTelugu ? 'సేవ్ చేసిన వాటి నుండి తొలగించబడింది.' : 'Removed from saved.');
   };
 
   return (
     <View style={[styles.container, { backgroundColor: palette.background }]}>
       <AccountSubHeader
-        title={isTelugu ? 'బుక్‌మార్క్స్' : 'Bookmarks'}
+        title={isTelugu ? 'సేవ్ చేసినవి' : 'Saved'}
         onBack={onBack}
         palette={palette}
       />
@@ -416,11 +416,11 @@ export function BookmarksScreen({
         ) : articles.length === 0 ? (
           <AccountEmptyState
             icon="bookmark-outline"
-            title={isTelugu ? 'సేవ్ చేసిన వార్తలు లేవు' : 'No Bookmarks Saved'}
+            title={isTelugu ? 'సేవ్ చేసినవి ఏవీ లేవు' : 'Nothing Saved Yet'}
             subtitle={
               isTelugu
-                ? 'తర్వాత చదవడానికి ఏదైనా వార్త కార్డుపై బుక్‌మార్క్ చిహ్నాన్ని నొక్కండి.'
-                : 'Tap the bookmark icon on any story in your feed to save it here for offline reading.'
+                ? 'తర్వాత చదవడానికి ఏదైనా వార్తను సేవ్ చేసుకుంటే అవి ఇక్కడ కనిపిస్తాయి.'
+                : 'Stories you save while reading will appear here anytime.'
             }
             palette={palette}
           />
@@ -453,7 +453,7 @@ export function BookmarksScreen({
                 <TouchableOpacity
                   style={styles.removeBtn}
                   onPress={() => handleRemove(art.id)}
-                  accessibilityLabel="Remove bookmark">
+                  accessibilityLabel="Remove from saved">
                   <Ionicons name="trash-outline" size={19} color={palette.danger} />
                 </TouchableOpacity>
               </View>

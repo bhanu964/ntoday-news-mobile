@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
   FlatList,
   TextInput,
   KeyboardAvoidingView,
+  Keyboard,
+  LayoutChangeEvent,
   Platform,
   Alert,
 } from 'react-native';
@@ -39,8 +41,57 @@ export function CommentsModal({
 }: CommentsModalProps) {
   const insets = useSafeAreaInsets();
   const [commentText, setCommentText] = useState('');
+  const [androidKeyboardOffset, setAndroidKeyboardOffset] = useState(0);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const maxOverlayHeightRef = useRef(0);
+  const latestOverlayHeightRef = useRef(0);
   const { isTelugu: ctxIsTelugu, t } = useLanguage();
   const isTelugu = propIsTelugu !== undefined ? propIsTelugu : ctxIsTelugu;
+
+  useEffect(() => {
+    if (!visible) {
+      setAndroidKeyboardOffset(0);
+      setIsKeyboardVisible(false);
+      maxOverlayHeightRef.current = 0;
+      return;
+    }
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setIsKeyboardVisible(true);
+      if (Platform.OS === 'android') {
+        const kbdHeight = e.endCoordinates?.height || 0;
+        const alreadyResizedBy = Math.max(
+          0,
+          maxOverlayHeightRef.current - latestOverlayHeightRef.current
+        );
+        // Only apply manual bottom offset when Android Modal window does not resize itself
+        setAndroidKeyboardOffset(alreadyResizedBy >= kbdHeight * 0.6 ? 0 : kbdHeight);
+      }
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setIsKeyboardVisible(false);
+      setAndroidKeyboardOffset(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
+
+  const handleOverlayLayout = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    if (h > 0) {
+      latestOverlayHeightRef.current = h;
+      if (h > maxOverlayHeightRef.current) {
+        maxOverlayHeightRef.current = h;
+      }
+    }
+  };
 
   const handleSend = async () => {
     if (!commentText.trim()) return;
@@ -93,11 +144,38 @@ export function CommentsModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.overlay}>
-        <View style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        onLayout={handleOverlayLayout}
+        style={[
+          styles.overlay,
+          Platform.OS === 'android' && androidKeyboardOffset > 0
+            ? { paddingBottom: androidKeyboardOffset }
+            : null,
+        ]}>
+        <TouchableOpacity
+          style={styles.backdropDismissArea}
+          activeOpacity={1}
+          onPress={() => {
+            Keyboard.dismiss();
+            onClose();
+          }}
+        />
+        <View
+          style={[
+            styles.sheetContainer,
+            {
+              minHeight: isKeyboardVisible ? 210 : 340,
+              maxHeight: isKeyboardVisible ? '92%' : '80%',
+              paddingBottom: isKeyboardVisible ? 10 : Math.max(insets.bottom, 14),
+            },
+          ]}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.dragHandle} />
@@ -108,7 +186,12 @@ export function CommentsModal({
                   {storyTitle}
                 </Text>
               </View>
-              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+              <TouchableOpacity
+                onPress={() => {
+                  Keyboard.dismiss();
+                  onClose();
+                }}
+                style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color="#A1A1AA" />
               </TouchableOpacity>
             </View>
@@ -116,15 +199,24 @@ export function CommentsModal({
 
           {/* Comments List */}
           {comments.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Ionicons name="chatbubbles-outline" size={42} color="#52525B" />
-              <Text style={styles.emptyText}>{t.commentsEmptyTitle}</Text>
-              <Text style={styles.emptySubtext}>{t.commentsEmptySubtitle}</Text>
+            <View style={[styles.emptyContainer, isKeyboardVisible && styles.emptyContainerCompact]}>
+              <Ionicons name="chatbubbles-outline" size={40} color="#52525B" />
+              <Text
+                style={styles.emptyText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}>
+                {t.commentsEmptyTitle}
+              </Text>
+              {t.commentsEmptySubtitle ? (
+                <Text style={styles.emptySubtext}>{t.commentsEmptySubtitle}</Text>
+              ) : null}
             </View>
           ) : (
             <FlatList
               data={comments}
               keyExtractor={(item) => item.id}
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.listContent}
               renderItem={({ item }) => (
                 <View style={styles.commentItem}>
@@ -180,17 +272,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'flex-end',
   },
+  backdropDismissArea: {
+    flex: 1,
+  },
   sheetContainer: {
     backgroundColor: '#18181b',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: '80%',
-    minHeight: 380,
     borderWidth: 1,
     borderColor: '#27272a',
     maxWidth: 480,
     width: '100%',
     alignSelf: 'center',
+    overflow: 'hidden',
   },
   header: {
     paddingHorizontal: 16,
@@ -276,18 +370,24 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 40,
+    paddingVertical: 36,
+    paddingHorizontal: 14,
+  },
+  emptyContainerCompact: {
+    paddingVertical: 14,
   },
   emptyText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
+    color: '#E4E4E7',
+    fontSize: 12.5,
+    fontWeight: '600',
     marginTop: 10,
+    textAlign: 'center',
   },
   emptySubtext: {
     color: '#71717A',
     fontSize: 12,
     marginTop: 4,
+    textAlign: 'center',
   },
   inputBar: {
     flexDirection: 'row',

@@ -68,7 +68,7 @@ export default function BookmarksTabScreen() {
         <View style={styles.headerLeft}>
           <Ionicons name="bookmark" size={22} color="#E50914" />
           <Text style={styles.headerTitle}>
-            {isTelugu ? 'సేవ్ చేసిన కథనాలు' : 'Saved Bookmarks'}
+            {isTelugu ? 'సేవ్ చేసినవి' : 'Saved'}
           </Text>
         </View>
         <Text style={styles.countBadge}>
@@ -88,12 +88,12 @@ export default function BookmarksTabScreen() {
           <View style={styles.centerBox}>
             <Ionicons name="bookmark-outline" size={56} color="#71717A" />
             <Text style={styles.emptyTitle}>
-              {isTelugu ? 'బుక్‌మార్క్‌లు ఏవీ లేవు' : 'No Bookmarks Saved'}
+              {isTelugu ? 'సేవ్ చేసినవి ఏవీ లేవు' : 'Nothing Saved Yet'}
             </Text>
             <Text style={styles.emptySubtitle}>
               {isTelugu
-                ? 'మీకు నచ్చిన వార్తను సేవ్ చేసుకోవడానికి కథనంపై ఉన్న బుక్‌మార్క్ చిహ్నాన్ని నొక్కండి.'
-                : 'Tap the bookmark icon on any story to save it here for reading later offline.'}
+                ? 'తర్వాత చదవడానికి సేవ్ చేసిన వార్తలు ఇక్కడ కనిపిస్తాయి.'
+                : 'Stories you save will appear here for reading later offline.'}
             </Text>
             <TouchableOpacity
               style={styles.browseBtn}

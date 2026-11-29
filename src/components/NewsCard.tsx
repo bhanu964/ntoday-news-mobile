@@ -139,6 +139,7 @@ interface NewsCardProps {
     dislikesCount?: number;
   } | void>;
   onCardPress?: () => void;
+  onOpenShorts?: () => void;
 }
 
 export function NewsCard({
@@ -153,6 +154,7 @@ export function NewsCard({
   onAddComment,
   onToggleLike,
   onCardPress,
+  onOpenShorts,
 }: NewsCardProps) {
   const { isTelugu, t } = useLanguage();
   const colorScheme = useColorScheme();
@@ -721,9 +723,22 @@ export function NewsCard({
           </TouchableOpacity>
         </View>
 
-        {/* Right Equal Half (flex: 1): Speaker (immediately right of WhatsApp), Share */}
+        {/* Right Equal Half (flex: 1): Shorts Video (immediately after WhatsApp), Speaker, Share */}
         <View style={styles.rightActionGroup}>
-          {/* 5. Speaker / Listen Audio (Red Volume Symbol) */}
+          {/* 5. News Shorts Video Icon (immediately right of WhatsApp) */}
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={onOpenShorts}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+            accessibilityRole="button"
+            accessibilityLabel={isTelugu ? 'న్యూస్ షార్ట్స్' : 'Open News Shorts'}>
+            <View style={[styles.shortsVideoIcon, { borderColor: theme.iconColor }]}>
+              <Ionicons name="pause" size={11} color={theme.iconColor} />
+            </View>
+          </TouchableOpacity>
+
+          {/* 6. Speaker / Listen Audio (Red Volume Symbol) */}
           <TouchableOpacity
             style={[styles.iconBtn, isCardAudioVisible && styles.speakerBtnActive]}
             onPress={handleListenPress}
@@ -734,7 +749,7 @@ export function NewsCard({
             <Ionicons name="volume-high" size={23} color="#E50914" />
           </TouchableOpacity>
 
-          {/* 6. Blue Share Arrow */}
+          {/* 7. Blue Share Arrow */}
           <TouchableOpacity
             style={styles.iconBtn}
             onPress={handleShare}
@@ -999,6 +1014,14 @@ const styles = StyleSheet.create({
   },
   speakerBtnActive: {
     backgroundColor: 'rgba(229, 9, 20, 0.14)',
+  },
+  shortsVideoIcon: {
+    width: 24,
+    height: 19,
+    borderRadius: 5,
+    borderWidth: 1.8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   // Centered & Emphasized Primary WhatsApp CTA Button
   centerWhatsAppContainer: {

@@ -27,6 +27,7 @@ interface ReelsFeedProps {
   onLoadMore?: () => void;
   onToggleLike?: (articleId: string, currentLikes: number) => Promise<{ newCount: number; isLiked: boolean } | void>;
   onCardPress?: () => void;
+  onOpenShorts?: () => void;
   initialIndex?: number;
 }
 
@@ -41,6 +42,7 @@ export const ReelsFeed = forwardRef<ReelsFeedRef, ReelsFeedProps>(function Reels
     onLoadMore,
     onToggleLike,
     onCardPress,
+    onOpenShorts,
     initialIndex = 0,
   },
   ref
@@ -278,6 +280,7 @@ export const ReelsFeed = forwardRef<ReelsFeedRef, ReelsFeedProps>(function Reels
               onAddComment={onAddComment}
               onToggleLike={onToggleLike}
               onCardPress={onCardPress}
+              onOpenShorts={onOpenShorts}
             />
           </View>
         )}

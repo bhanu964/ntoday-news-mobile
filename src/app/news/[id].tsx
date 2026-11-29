@@ -169,6 +169,7 @@ export default function ArticleDetailScreen() {
             onBookmarkChange={handleBookmarkToggle}
             onAddComment={handleAddComment}
             onToggleLike={toggleLike}
+            onOpenShorts={() => router.push('/shorts' as any)}
           />
         </View>
       )}

@@ -9,11 +9,9 @@ import {
   Platform,
   Pressable,
   UIManager,
-  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import * as WebBrowser from 'expo-web-browser';
 import { NewsShort } from '@/types/shorts';
 
 interface ShortVideoPlayerProps {
@@ -22,37 +20,38 @@ interface ShortVideoPlayerProps {
   isScreenActive: boolean;
   isMuted: boolean;
   isPaused: boolean;
-  showCaptions: boolean;
   isTelugu: boolean;
   onTogglePlayPause: () => void;
   onProgressReport?: (watchDurationSec: number, completionPct: number) => void;
 }
 
-function getOfficialEmbedUrl(short: NewsShort, showCaptions: boolean, isMuted: boolean): string | null {
+const MOBILE_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+
+function getOfficialEmbedUrl(short: NewsShort, isMuted: boolean): string | null {
+  const muteFlag = isMuted ? 1 : 0;
   if (short.sourcePlatform === 'youtube' && short.providerVideoId) {
     const vid = encodeURIComponent(short.providerVideoId);
-    const muteFlag = isMuted ? 1 : 0;
-    const ccFlag = showCaptions ? 1 : 0;
-    return `https://www.youtube.com/embed/${vid}?autoplay=1&mute=${muteFlag}&playsinline=1&enablejsapi=1&rel=0&modestbranding=1&cc_load_policy=${ccFlag}`;
+    return `https://www.youtube.com/embed/${vid}?autoplay=1&mute=${muteFlag}&playsinline=1&enablejsapi=1&controls=0&rel=0&modestbranding=1&origin=https://ntodaynews.com`;
   }
   return short.embedUrl || null;
 }
 
-function buildYouTubePlayerHtml(videoId: string, showCaptions: boolean, isMuted: boolean): string {
-  const safeId = videoId.replace(/[^A-Za-z0-9_-]/g, '');
-  const cc = showCaptions ? 1 : 0;
-  const muted = isMuted ? 1 : 0;
-  return `<!DOCTYPE html>
+function buildEmbedWrapperHtml(short: NewsShort, isMuted: boolean): string {
+  if (short.sourcePlatform === 'youtube' && short.providerVideoId) {
+    const safeId = short.providerVideoId.replace(/[^A-Za-z0-9_-]/g, '');
+    const muted = isMuted ? 1 : 0;
+    return `<!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
-  html,body,#playerWrap{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
+  html,body,#wrap{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden;}
   iframe{width:100%;height:100%;border:0;}
 </style>
 </head>
 <body>
-<div id="playerWrap"><div id="ytplayer"></div></div>
+<div id="wrap"><div id="ytplayer"></div></div>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
   var player = null;
@@ -77,12 +76,14 @@ function buildYouTubePlayerHtml(videoId: string, showCaptions: boolean, isMuted:
         controls: 0,
         loop: 1,
         playlist: '${safeId}',
-        cc_load_policy: ${cc}
+        origin: 'https://ntodaynews.com'
       },
       events: {
         onReady: function(ev) {
-          if (${muted}) ev.target.mute(); else ev.target.unMute();
-          ev.target.playVideo();
+          try {
+            if (${muted}) ev.target.mute(); else ev.target.unMute();
+            ev.target.playVideo();
+          } catch (e) {}
           postToApp({ type: 'ready' });
         },
         onStateChange: function(ev) {
@@ -103,6 +104,23 @@ function buildYouTubePlayerHtml(videoId: string, showCaptions: boolean, isMuted:
     if (p) player.pauseVideo(); else player.playVideo();
   };
 </script>
+</body>
+</html>`;
+  }
+
+  // Official embed iframe wrapper for Instagram / Facebook / X
+  const safeUrl = (short.embedUrl || short.originalUrl || '').replace(/"/g, '&quot;');
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+  iframe{width:100%;height:100%;border:0;}
+</style>
+</head>
+<body>
+<iframe src="${safeUrl}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen scrolling="no"></iframe>
 </body>
 </html>`;
 }
@@ -217,7 +235,6 @@ export function ShortVideoPlayer({
   isScreenActive,
   isMuted,
   isPaused,
-  showCaptions,
   isTelugu,
   onTogglePlayPause,
   onProgressReport,
@@ -230,7 +247,7 @@ export function ShortVideoPlayer({
 
   const shouldRunPlayer = isActive && isScreenActive && !hasError;
   const isHosted = short.contentType === 'hosted' && Boolean(short.playbackUrl);
-  const embedUrl = getOfficialEmbedUrl(short, showCaptions, isMuted);
+  const embedUrl = getOfficialEmbedUrl(short, isMuted);
   const NativeWebView = getNativeWebViewComponent();
 
   useEffect(() => {
@@ -239,7 +256,6 @@ export function ShortVideoPlayer({
     watchSecondsRef.current = 0;
   }, [short.id, retrySeed, isActive, isScreenActive]);
 
-  // Track approximate watch duration cleanly even on third-party embeds that don't expose progress events
   useEffect(() => {
     if (!shouldRunPlayer || isPaused) return;
     const tick = setInterval(() => {
@@ -251,34 +267,20 @@ export function ShortVideoPlayer({
     return () => clearInterval(tick);
   }, [shouldRunPlayer, isPaused, short.durationSeconds, onProgressReport]);
 
-  // Sync mute & pause commands to active YouTube WebView bridge
   useEffect(() => {
     if (webViewRef.current && short.sourcePlatform === 'youtube') {
       try {
         webViewRef.current.injectJavaScript(`window.ntSetMuted && window.ntSetMuted(${isMuted ? 'true' : 'false'}); true;`);
         webViewRef.current.injectJavaScript(`window.ntSetPaused && window.ntSetPaused(${isPaused ? 'true' : 'false'}); true;`);
       } catch {
-        // Ignore bridge timing error before iframe ready
+        // Ignore bridge timing before iframe ready
       }
     }
   }, [isMuted, isPaused, short.sourcePlatform]);
 
-  const handleOpenExternalOfficial = async () => {
-    const targetUrl = short.originalUrl || embedUrl;
-    if (!targetUrl) return;
-    try {
-      await WebBrowser.openBrowserAsync(targetUrl, {
-        toolbarColor: '#121214',
-        controlsColor: '#FFFFFF',
-      });
-    } catch {
-      Linking.openURL(targetUrl).catch(() => {});
-    }
-  };
-
   return (
     <View style={styles.root}>
-      {/* Poster thumbnail always underpins player for smooth swipe transitions */}
+      {/* Poster underpins player */}
       {short.thumbnailUrl ? (
         <Image
           source={{ uri: short.thumbnailUrl }}
@@ -289,7 +291,7 @@ export function ShortVideoPlayer({
         <View style={[StyleSheet.absoluteFill, styles.fallbackBackdrop]} />
       )}
 
-      {/* Active Engine ONLY mounts for the single visible active slide (saves memory & prevents background audio) */}
+      {/* Hosted MP4/HLS Video via expo-video */}
       {shouldRunPlayer && isHosted && short.playbackUrl ? (
         <HostedVideoEngine
           key={`hosted-${short.id}-${retrySeed}`}
@@ -305,11 +307,12 @@ export function ShortVideoPlayer({
         />
       ) : null}
 
+      {/* Inline Official Embed Player (YouTube / Instagram / Facebook / X) */}
       {shouldRunPlayer && !isHosted && embedUrl ? (
         Platform.OS === 'web' ? (
           <View style={StyleSheet.absoluteFill}>
             {React.createElement('iframe', {
-              key: `iframe-${short.id}-${retrySeed}-${showCaptions ? 1 : 0}`,
+              key: `iframe-${short.id}-${retrySeed}`,
               src: embedUrl,
               title: short.title,
               style: { width: '100%', height: '100%', border: 'none', backgroundColor: '#000' },
@@ -324,32 +327,42 @@ export function ShortVideoPlayer({
           </View>
         ) : NativeWebView ? (
           <NativeWebView
-            key={`wv-${short.id}-${retrySeed}-${showCaptions ? 1 : 0}`}
+            key={`wv-${short.id}-${retrySeed}`}
             ref={webViewRef}
             style={styles.webview}
-            source={
-              short.sourcePlatform === 'youtube' && short.providerVideoId
-                ? {
-                    html: buildYouTubePlayerHtml(short.providerVideoId, showCaptions, isMuted),
-                    baseUrl: 'https://www.youtube.com',
-                  }
-                : { uri: embedUrl }
-            }
+            source={{
+              html: buildEmbedWrapperHtml(short, isMuted),
+              baseUrl: 'https://ntodaynews.com',
+            }}
+            userAgent={MOBILE_USER_AGENT}
             allowsInlineMediaPlayback
             mediaPlaybackRequiresUserAction={false}
             javaScriptEnabled
             domStorageEnabled
             allowsFullscreenVideo={false}
+            setSupportMultipleWindows={false}
+            onShouldStartLoadWithRequest={(req: any) => {
+              // Keep navigation locked inside official embed domains; never redirect out to external apps
+              const u = String(req?.url || '');
+              return (
+                u === 'about:blank' ||
+                u.startsWith('https://ntodaynews.com') ||
+                u.includes('youtube.com') ||
+                u.includes('ytimg.com') ||
+                u.includes('googlevideo.com') ||
+                u.includes('instagram.com') ||
+                u.includes('cdninstagram.com') ||
+                u.includes('facebook.com') ||
+                u.includes('fbcdn.net') ||
+                u.includes('twitter.com') ||
+                u.includes('x.com') ||
+                u.includes('twimg.com')
+              );
+            }}
             onLoadEnd={() => setIsBuffering(false)}
             onError={() => {
               setIsBuffering(false);
               setHasError(true);
-            }}
-            onHttpError={(e: any) => {
-              if ((e?.nativeEvent?.statusCode || 200) >= 400) {
-                setIsBuffering(false);
-                setHasError(true);
-              }
             }}
             onMessage={(event: any) => {
               try {
@@ -360,78 +373,56 @@ export function ShortVideoPlayer({
                   setHasError(true);
                 }
               } catch {
-                // Ignore non-JSON messages from third-party iframe scripts
+                // Ignore non-JSON iframe messages
               }
             }}
           />
         ) : (
-          /* Safe runtime fallback if native binary has not rebuilt RNCWebView yet */
-          <View style={styles.nativeFallbackOverlay}>
-            <TouchableOpacity style={styles.officialPlayCircle} onPress={handleOpenExternalOfficial}>
-              <Ionicons name="play" size={32} color="#FFFFFF" style={{ marginLeft: 3 }} />
-            </TouchableOpacity>
-            <Text style={styles.officialPlayHint}>
+          <View style={styles.errorOverlay}>
+            <Ionicons name="videocam-outline" size={44} color="#E50914" />
+            <Text style={styles.errorTitle}>
+              {isTelugu ? 'యాప్ బిల్డ్ అప్‌డేట్ అవసరం' : 'New App Build Required for Inline Player'}
+            </Text>
+            <Text style={styles.errorSubtitle}>
               {isTelugu
-                ? `${short.sourcePlatform.toUpperCase()} అధికారిక ప్లేయర్‌లో చూడండి`
-                : `Watch Official ${short.sourcePlatform.toUpperCase()} Embed`}
+                ? 'ఇన్-యాప్ వీడియో ప్లేయర్ కోసం తాజా APK ఇన్‌స్టాల్ చేయండి.'
+                : 'Install the updated preview APK build with native WebView player enabled.'}
             </Text>
           </View>
         )
       ) : null}
 
-      {/* Unavailable / Restricted / Error Embed Fallback */}
+      {/* Unavailable / Error Fallback with Retry */}
       {hasError || (!isHosted && !embedUrl) ? (
         <View style={styles.errorOverlay}>
-          <Ionicons name="videocam-off-outline" size={44} color="#F87171" />
+          <Ionicons name="videocam-off-outline" size={42} color="#F87171" />
           <Text style={styles.errorTitle}>
-            {isTelugu ? 'ఈ వీడియో ప్రస్తుతం అందుబాటులో లేదు' : 'Video Temporarily Unavailable'}
+            {isTelugu ? 'వీడియో ప్లే కాలేదు' : 'Video Unavailable'}
           </Text>
-          <Text style={styles.errorSubtitle}>
-            {isTelugu
-              ? 'ఈ వీడియో ప్రైవేట్ లేదా ఎంబెడ్ పరిమితులు ఉండవచ్చు.'
-              : 'Publisher may have restricted embedding or removed this video.'}
-          </Text>
-          <View style={styles.errorBtns}>
-            <TouchableOpacity
-              style={styles.retryBtn}
-              onPress={() => {
-                setHasError(false);
-                setRetrySeed((s) => s + 1);
-              }}>
-              <Ionicons name="refresh" size={16} color="#FFFFFF" />
-              <Text style={styles.retryBtnText}>{isTelugu ? 'మళ్లీ ప్రయత్నించండి' : 'Retry'}</Text>
-            </TouchableOpacity>
-            {short.originalUrl ? (
-              <TouchableOpacity style={styles.sourceBtn} onPress={handleOpenExternalOfficial}>
-                <Ionicons name="open-outline" size={16} color="#FFFFFF" />
-                <Text style={styles.retryBtnText}>{isTelugu ? 'మూలం తెరవండి' : 'Open Source'}</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => {
+              setHasError(false);
+              setRetrySeed((s) => s + 1);
+            }}>
+            <Ionicons name="refresh" size={16} color="#FFFFFF" />
+            <Text style={styles.retryBtnText}>{isTelugu ? 'మళ్లీ ప్రయత్నించండి' : 'Retry'}</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 
-      {/* Center tap target for Play/Pause on native hosted players & YouTube */}
-      {!hasError && (isHosted || (short.sourcePlatform === 'youtube' && NativeWebView)) ? (
+      {/* Center tap to toggle Play/Pause */}
+      {!hasError && (isHosted || NativeWebView) ? (
         <Pressable style={styles.tapZone} onPress={onTogglePlayPause}>
           {isPaused ? (
             <View style={styles.pausedBadge}>
-              <Ionicons name="play" size={34} color="#FFFFFF" style={{ marginLeft: 4 }} />
+              <Ionicons name="play" size={32} color="#FFFFFF" style={{ marginLeft: 3 }} />
             </View>
           ) : null}
         </Pressable>
       ) : null}
 
-      {/* Closed Captions pill when active */}
-      {showCaptions && !hasError && short.description ? (
-        <View style={styles.captionBar} pointerEvents="none">
-          <Text style={styles.captionText} numberOfLines={2}>
-            {short.description}
-          </Text>
-        </View>
-      ) : null}
-
-      {/* Buffering Spinner */}
+      {/* Buffering Indicator */}
       {shouldRunPlayer && isBuffering && !hasError && (isHosted || NativeWebView || Platform.OS === 'web') ? (
         <View style={styles.loadingOverlay} pointerEvents="none">
           <ActivityIndicator size="large" color="#E50914" />
@@ -448,7 +439,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   fallbackBackdrop: {
-    backgroundColor: '#0B0F17',
+    backgroundColor: '#09090b',
   },
   webview: {
     flex: 1,
@@ -461,9 +452,9 @@ const styles = StyleSheet.create({
     zIndex: 4,
   },
   pausedBadge: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 66,
+    height: 66,
+    borderRadius: 33,
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -476,34 +467,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 5,
   },
-  nativeFallbackOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.42)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 6,
-    gap: 12,
-  },
-  officialPlayCircle: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    backgroundColor: 'rgba(229, 9, 20, 0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  officialPlayHint: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
   errorOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(9, 9, 11, 0.9)',
+    backgroundColor: 'rgba(9, 9, 11, 0.88)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 28,
@@ -512,7 +478,7 @@ const styles = StyleSheet.create({
   },
   errorTitle: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '800',
     textAlign: 'center',
   },
@@ -520,11 +486,6 @@ const styles = StyleSheet.create({
     color: '#A1A1AA',
     fontSize: 12.5,
     textAlign: 'center',
-  },
-  errorBtns: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
   },
   retryBtn: {
     flexDirection: 'row',
@@ -534,36 +495,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 20,
-  },
-  sourceBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#27272A',
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 20,
+    marginTop: 4,
   },
   retryBtnText: {
     color: '#FFFFFF',
     fontSize: 12.5,
     fontWeight: '700',
-  },
-  captionBar: {
-    position: 'absolute',
-    bottom: 200,
-    left: 16,
-    right: 76,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    zIndex: 6,
-  },
-  captionText: {
-    color: '#F8FAFC',
-    fontSize: 12.5,
-    fontWeight: '600',
-    lineHeight: 17,
   },
 });

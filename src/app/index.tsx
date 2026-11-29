@@ -391,6 +391,7 @@ export default function MainAppScreen() {
                   onLoadMore={loadMore}
                   onToggleLike={toggleLike}
                   onCardPress={handleToggleChrome}
+                  onOpenShorts={handleOpenShorts}
                 />
               ))}
 
@@ -407,6 +408,7 @@ export default function MainAppScreen() {
                 onLoadMore={loadMore}
                 onToggleLike={toggleLike}
                 onCardPress={handleToggleChrome}
+                onOpenShorts={handleOpenShorts}
               />
             )}
 
@@ -429,21 +431,6 @@ export default function MainAppScreen() {
             )}
           </>
         )}
-
-        {/* Quick 1-tap News Shorts entry pill on top-right of feed (leaves BottomNavBar clean) */}
-        {activeTab === 'home' && !isChromeVisible ? (
-          <TouchableOpacity
-            style={styles.floatingShortsPill}
-            activeOpacity={0.82}
-            onPress={handleOpenShorts}
-            accessibilityLabel="Open News Shorts">
-            <View style={styles.floatingShortsDot} />
-            <Ionicons name="play-circle" size={14} color="#FFFFFF" />
-            <Text style={styles.floatingShortsText}>
-              {isTelugu ? 'షార్ట్స్' : 'Shorts'}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
       </Animated.View>
 
       {/* 4. WAY2NEWS STYLE FOOTER BAR (Hidden by default in immersive mode; smoothly slides up on tap) */}
@@ -623,31 +610,5 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 480,
     backgroundColor: '#121214',
-  },
-  floatingShortsPill: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    zIndex: 45,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  floatingShortsDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#E50914',
-  },
-  floatingShortsText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '800',
   },
 });

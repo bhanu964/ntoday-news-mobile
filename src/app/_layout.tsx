@@ -11,6 +11,13 @@ import { LaunchSplashOverlay } from '@/components/LaunchSplashOverlay';
 import { AppUpdateBanner } from '@/components/AppUpdateBanner';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+if (Platform.OS !== 'web') {
+  try {
+    SplashScreen.setOptions({ duration: 0, fade: false });
+  } catch {
+    // Ignore on platforms where setOptions is unavailable
+  }
+}
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -21,19 +28,19 @@ export default function RootLayout() {
   const assetsReady = Boolean(loaded || error);
 
   useEffect(() => {
-    if (assetsReady && splashImageReady) {
+    // Hide the native splash container immediately once our full-screen splash image renders
+    if (splashImageReady) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [assetsReady, splashImageReady]);
+  }, [splashImageReady]);
 
-  // Safety fallback in case splashImageReady event is delayed
+  // Safety fallback in case splashImageReady callback is delayed
   useEffect(() => {
-    if (!assetsReady) return;
     const fallback = setTimeout(() => {
       SplashScreen.hideAsync().catch(() => {});
-    }, 1200);
+    }, 500);
     return () => clearTimeout(fallback);
-  }, [assetsReady]);
+  }, []);
 
   // Set web document styles for 100dvh viewport and prevent pull-to-refresh interference on mobile browsers
   useEffect(() => {

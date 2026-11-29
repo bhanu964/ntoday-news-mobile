@@ -34,21 +34,13 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#0E3C8C",
-          "image": "./assets/splash.png",
-          "imageWidth": 288,
-          "resizeMode": "cover",
           "dark": {
-            "backgroundColor": "#0E3C8C",
-            "image": "./assets/splash.png"
+            "backgroundColor": "#0E3C8C"
           },
           "android": {
             "backgroundColor": "#0E3C8C",
-            "image": "./assets/splash.png",
-            "imageWidth": 288,
-            "resizeMode": "cover",
             "dark": {
-              "backgroundColor": "#0E3C8C",
-              "image": "./assets/splash.png"
+              "backgroundColor": "#0E3C8C"
             }
           },
           "ios": {

@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Image, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
-const SPLASH_HOLD_MS = 400;
-const SPLASH_FADE_MS = 300;
+const SPLASH_HOLD_MS = 1400;
+const SPLASH_FADE_MS = 350;
 
 // Module-level guard guarantees the launch splash renders strictly once per cold app start
 let hasCompletedColdLaunch = false;
@@ -34,7 +34,7 @@ export function LaunchSplashOverlay({
   // Safety guard so a slow/blocked image callback never blocks native splash dismissal
   useEffect(() => {
     if (!visible) return;
-    const guard = setTimeout(notifyReady, 800);
+    const guard = setTimeout(notifyReady, 300);
     return () => clearTimeout(guard);
   }, [visible]);
 
@@ -72,6 +72,7 @@ export function LaunchSplashOverlay({
         style={styles.splashImage}
         resizeMode="cover"
         fadeDuration={0}
+        onLoad={notifyReady}
         onLoadEnd={notifyReady}
         accessibilityLabel="NToday News Splash Screen"
       />

@@ -228,7 +228,7 @@ export function NewsShortsView({
           setMeasuredHeight(h);
         }
       }}>
-      {loading && shorts.length === 0 ? (
+      {measuredHeight <= 0 || (loading && shorts.length === 0) ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color="#E50914" />
         </View>
@@ -266,7 +266,7 @@ export function NewsShortsView({
           windowSize={3}
           initialNumToRender={2}
           maxToRenderPerBatch={2}
-          removeClippedSubviews={Platform.OS !== 'web'}
+          removeClippedSubviews={false}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
           onEndReached={() => {

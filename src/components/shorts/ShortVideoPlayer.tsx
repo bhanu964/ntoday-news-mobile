@@ -22,6 +22,34 @@ import {
 import { XPlaybackProvider } from './players/XPlaybackProvider';
 import { YouTubePlaybackProvider } from './players/YouTubePlaybackProvider';
 
+interface PlayerErrorBoundaryProps {
+  children: React.ReactNode;
+  onCatch: (error: Error) => void;
+}
+
+class PlayerErrorBoundary extends React.Component<
+  PlayerErrorBoundaryProps,
+  { hasCaught: boolean }
+> {
+  constructor(props: PlayerErrorBoundaryProps) {
+    super(props);
+    this.state = { hasCaught: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasCaught: true };
+  }
+
+  componentDidCatch(error: Error) {
+    this.props.onCatch(error);
+  }
+
+  render() {
+    if (this.state.hasCaught) return null;
+    return this.props.children;
+  }
+}
+
 interface ShortVideoPlayerProps {
   short: NewsShort;
   isActive: boolean;
@@ -86,8 +114,21 @@ export function ShortVideoPlayer({
   const [hasError, setHasError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [retrySeed, setRetrySeed] = useState(0);
+  const [isMountSettled, setIsMountSettled] = useState(false);
 
   const shouldRunPlayer = isActive && isScreenActive;
+
+  // Delay native WebView mount until transition & layout settle cleanly on Android
+  useEffect(() => {
+    if (!shouldRunPlayer) {
+      setIsMountSettled(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsMountSettled(true);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [shouldRunPlayer, short.id, retrySeed]);
 
   const isHosted =
     short.playbackType === 'hosted_video' ||
@@ -192,7 +233,7 @@ export function ShortVideoPlayer({
   };
 
   const renderProvider = () => {
-    if (!shouldRunPlayer || hasError || webViewUnavailable || sourceValidationError) {
+    if (!shouldRunPlayer || !isMountSettled || hasError || webViewUnavailable || sourceValidationError) {
       return null;
     }
     if (isHosted) {
@@ -227,8 +268,12 @@ export function ShortVideoPlayer({
         <View style={[StyleSheet.absoluteFill, styles.fallbackBackdrop]} />
       )}
 
-      {/* Active modular playback provider */}
-      {renderProvider()}
+      {/* Active modular playback provider wrapped in runtime error boundary */}
+      <PlayerErrorBoundary
+        key={`eb-${short.id}-${retrySeed}`}
+        onCatch={(err) => handleError(err?.message || 'Player initialization failed')}>
+        {renderProvider()}
+      </PlayerErrorBoundary>
 
       {/* Native binary missing RNCWebView module */}
       {shouldRunPlayer && webViewUnavailable && !hasError ? (

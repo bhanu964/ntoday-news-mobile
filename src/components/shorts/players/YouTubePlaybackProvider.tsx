@@ -146,30 +146,17 @@ export function YouTubePlaybackProvider({
               }
         }
         userAgent={MOBILE_CHROMIUM_UA}
-        androidLayerType="hardware"
+        originWhitelist={['*']}
         mixedContentMode="compatibility"
         thirdPartyCookiesEnabled
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
         javaScriptEnabled
         domStorageEnabled
+        javaScriptCanOpenWindowsAutomatically={false}
         allowsFullscreenVideo={false}
         setSupportMultipleWindows={false}
-        onShouldStartLoadWithRequest={(req: any) => {
-          if (req && req.isTopFrame === false) return true;
-          const u = String(req?.url || '');
-          return (
-            u === 'about:blank' ||
-            u.startsWith('https://ntodaynews.com') ||
-            u.includes('youtube.com') ||
-            u.includes('youtube-nocookie.com') ||
-            u.includes('youtu.be') ||
-            u.includes('ytimg.com') ||
-            u.includes('googlevideo.com') ||
-            u.includes('gstatic.com') ||
-            u.includes('googleapis.com')
-          );
-        }}
+        onRenderProcessGone={() => onError('WebView render process stopped')}
         onLoadEnd={onReady}
         onError={(e: any) => onError(e?.nativeEvent?.description || 'YouTube WebView error')}
         onMessage={(event: any) => {

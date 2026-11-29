@@ -45,25 +45,16 @@ export function XPlaybackProvider({
       style={styles.webview}
       source={{ html, baseUrl: 'https://ntodaynews.com' }}
       userAgent={MOBILE_CHROMIUM_UA}
-      androidLayerType="hardware"
+      originWhitelist={['*']}
       mixedContentMode="compatibility"
       thirdPartyCookiesEnabled
       allowsInlineMediaPlayback
       mediaPlaybackRequiresUserAction={false}
       javaScriptEnabled
       domStorageEnabled
+      javaScriptCanOpenWindowsAutomatically={false}
       setSupportMultipleWindows={false}
-      onShouldStartLoadWithRequest={(req: any) => {
-        if (req && req.isTopFrame === false) return true;
-        const u = String(req?.url || '');
-        return (
-          u === 'about:blank' ||
-          u.startsWith('https://ntodaynews.com') ||
-          u.includes('twitter.com') ||
-          u.includes('x.com') ||
-          u.includes('twimg.com')
-        );
-      }}
+      onRenderProcessGone={() => onError('X WebView render process stopped')}
       onLoadEnd={onReady}
       onHttpError={(e: any) => {
         if ((e?.nativeEvent?.statusCode || 200) >= 400) {

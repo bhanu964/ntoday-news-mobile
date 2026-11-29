@@ -59,7 +59,8 @@
           }
         }
       ],
-      "expo-video"
+      "expo-video",
+      "./plugins/withWebViewProguard"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { AccountThemePalette } from '@/context/PreferencesContext';
 import { NewsArticle } from '@/types/news';
+import { NewsShort } from '@/types/shorts';
 import {
   SubmissionStatus,
   UserCommentHistoryItem,
@@ -22,6 +23,7 @@ import {
 } from '@/types/user';
 import { APP_CONFIG } from '@/config/appConfig';
 import { AccountService } from '@/services/accountService';
+import { ShortsService } from '@/services/shortsService';
 import { StorageService } from '@/services/storageService';
 import {
   AccountBanner,
@@ -482,32 +484,43 @@ export function SavedShortsScreen({
   onShortsChanged: () => void;
 }) {
   const [loading, setLoading] = useState(true);
-  const [shorts, setShorts] = useState<NewsArticle[]>([]);
+  const [savedShorts, setSavedShorts] = useState<NewsShort[]>([]);
+  const [articleVideos, setArticleVideos] = useState<NewsArticle[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [shortIds, bookmarkIds] = await Promise.all([
+      const [shortMetaList, shortIds, bookmarkIds] = await Promise.all([
+        ShortsService.getSavedShortsMetaList(),
         StorageService.getSavedShortIds(),
         StorageService.getBookmarks(),
       ]);
-      const combinedIds = Array.from(new Set([...shortIds, ...bookmarkIds]));
-      const resolved = await AccountService.resolveArticlesByIds(combinedIds);
-      setShorts(resolved.filter((a) => Boolean(a.videoUrl) || a.mediaType === 'video'));
+      setSavedShorts(shortMetaList);
+      const savedMetaIds = new Set(shortMetaList.map((s) => s.id));
+      const remainingIds = Array.from(new Set([...shortIds, ...bookmarkIds])).filter(
+        (id) => !savedMetaIds.has(id)
+      );
+      const resolved = await AccountService.resolveArticlesByIds(remainingIds);
+      setArticleVideos(resolved.filter((a) => Boolean(a.videoUrl) || a.mediaType === 'video'));
       setLoading(false);
     })();
   }, []);
 
   const handleRemove = async (id: string) => {
+    const targetShort = savedShorts.find((s) => s.id === id);
     await Promise.all([
       StorageService.removeSavedShort(id),
       StorageService.removeBookmark(id),
+      targetShort ? ShortsService.persistSavedShortMeta(targetShort, false) : Promise.resolve(),
     ]);
-    setShorts((prev) => prev.filter((s) => s.id !== id));
+    setSavedShorts((prev) => prev.filter((s) => s.id !== id));
+    setArticleVideos((prev) => prev.filter((s) => s.id !== id));
     onShortsChanged();
     setNotice(isTelugu ? 'షార్ట్ వీడియో తొలగించబడింది.' : 'Saved short removed.');
   };
+
+  const totalCount = savedShorts.length + articleVideos.length;
 
   return (
     <View style={[styles.container, { backgroundColor: palette.background }]}>
@@ -521,7 +534,7 @@ export function SavedShortsScreen({
         {notice ? <AccountBanner type="info" message={notice} palette={palette} /> : null}
         {loading ? (
           <ActivityIndicator size="large" color={palette.accent} style={{ marginTop: 40 }} />
-        ) : shorts.length === 0 ? (
+        ) : totalCount === 0 ? (
           <AccountEmptyState
             icon="play-circle-outline"
             title={isTelugu ? 'సేవ్ చేసిన షార్ట్స్ లేవు' : 'No Saved Shorts'}
@@ -533,35 +546,72 @@ export function SavedShortsScreen({
             palette={palette}
           />
         ) : (
-          shorts.map((item) => (
-            <View
-              key={item.id}
-              style={[
-                styles.articleRowCard,
-                { backgroundColor: palette.surface, borderColor: palette.border },
-              ]}>
-              <TouchableOpacity
-                style={styles.articleTapFlex}
-                onPress={() =>
-                  item.videoUrl ? Linking.openURL(item.videoUrl) : onOpenArticle(item)
-                }>
-                <Image source={{ uri: item.imageUrl }} style={styles.thumbImg} resizeMode="cover" />
-                <View style={styles.articleRowMeta}>
-                  <Text
-                    style={[styles.articleRowTitle, { color: palette.textPrimary }]}
-                    numberOfLines={2}>
-                    {!isTelugu && item.title_en ? item.title_en : item.title}
-                  </Text>
-                  <Text style={[styles.articleRowDate, { color: palette.textMuted }]}>
-                    NTODAY VIDEO • {item.timeAgo}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.removeBtn} onPress={() => handleRemove(item.id)}>
-                <Ionicons name="trash-outline" size={19} color={palette.danger} />
-              </TouchableOpacity>
-            </View>
-          ))
+          <>
+            {savedShorts.map((item) => (
+              <View
+                key={`short-${item.id}`}
+                style={[
+                  styles.articleRowCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}>
+                <TouchableOpacity
+                  style={styles.articleTapFlex}
+                  onPress={() => {
+                    const target = item.playbackUrl || item.originalUrl;
+                    if (target) Linking.openURL(target);
+                  }}>
+                  <Image
+                    source={{ uri: item.thumbnailUrl || 'https://ntodaynews.com/assets/images/Logo_R.jpg' }}
+                    style={styles.thumbImg}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.articleRowMeta}>
+                    <Text
+                      style={[styles.articleRowTitle, { color: palette.textPrimary }]}
+                      numberOfLines={2}>
+                      {item.title}
+                    </Text>
+                    <Text style={[styles.articleRowDate, { color: palette.textMuted }]}>
+                      {item.publisherName} • {item.eventLocation} • {item.timeAgo}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.removeBtn} onPress={() => handleRemove(item.id)}>
+                  <Ionicons name="trash-outline" size={19} color={palette.danger} />
+                </TouchableOpacity>
+              </View>
+            ))}
+
+            {articleVideos.map((item) => (
+              <View
+                key={`art-${item.id}`}
+                style={[
+                  styles.articleRowCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                ]}>
+                <TouchableOpacity
+                  style={styles.articleTapFlex}
+                  onPress={() =>
+                    item.videoUrl ? Linking.openURL(item.videoUrl) : onOpenArticle(item)
+                  }>
+                  <Image source={{ uri: item.imageUrl }} style={styles.thumbImg} resizeMode="cover" />
+                  <View style={styles.articleRowMeta}>
+                    <Text
+                      style={[styles.articleRowTitle, { color: palette.textPrimary }]}
+                      numberOfLines={2}>
+                      {!isTelugu && item.title_en ? item.title_en : item.title}
+                    </Text>
+                    <Text style={[styles.articleRowDate, { color: palette.textMuted }]}>
+                      NTODAY VIDEO • {item.timeAgo}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.removeBtn} onPress={() => handleRemove(item.id)}>
+                  <Ionicons name="trash-outline" size={19} color={palette.danger} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </>
         )}
       </ScrollView>
     </View>

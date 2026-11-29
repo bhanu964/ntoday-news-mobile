@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Platform,
   Animated,
+  BackHandler,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +24,7 @@ import { ExploreView } from '@/components/ExploreView';
 import { AccountView } from '@/components/AccountView';
 import { LiveView } from '@/components/LiveView';
 import { VideosView } from '@/components/VideosView';
+import { NewsShortsView } from '@/components/shorts/NewsShortsView';
 import { FeedbackModal } from '@/components/FeedbackModal';
 import { CategoryFilterModal } from '@/components/CategoryFilterModal';
 import { NewsArticle, NewsCategory, NewsComment, TopStory, FeedbackSubmission } from '@/types/news';
@@ -224,17 +226,39 @@ export default function MainAppScreen() {
     await refresh();
   }, [refresh]);
 
+  const handleOpenShorts = useCallback(() => {
+    setIsChromeVisible(false);
+    chromeAnim.setValue(0);
+    setActiveTab('shorts');
+  }, [chromeAnim]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab === 'shorts' && !showAccountModal && !showFilterModal) {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeTab, showAccountModal, showFilterModal]);
+
+  const isShortsActive = activeTab === 'shorts';
+
   return (
-    <View style={[styles.container, { backgroundColor: palette.background }]}>
+    <View style={[styles.container, { backgroundColor: isShortsActive ? '#000000' : palette.background }]}>
       {/* Status bar area adapts smoothly between Dark & Light mode */}
-      <View
-        style={{
-          height: insets.top,
-          backgroundColor: isLight ? '#FFFFFF' : '#000000',
-          width: '100%',
-        }}
-      />
-      <StatusBar style={isLight ? 'dark' : 'light'} />
+      {!isShortsActive ? (
+        <View
+          style={{
+            height: insets.top,
+            backgroundColor: isLight ? '#FFFFFF' : '#000000',
+            width: '100%',
+          }}
+        />
+      ) : null}
+      <StatusBar style={isShortsActive ? 'light' : isLight ? 'dark' : 'light'} />
 
       {/* 1. TOP HEADER OVERLAY (Hidden on app open; smoothly slides down on single-tap, like Way2News) */}
       <Animated.View
@@ -388,6 +412,14 @@ export default function MainAppScreen() {
 
             {activeTab === 'videos' && <VideosView isTelugu={isTelugu} />}
 
+            {activeTab === 'shorts' && (
+              <NewsShortsView
+                isTelugu={isTelugu}
+                isActiveScreen={true}
+                onBack={() => setActiveTab('home')}
+              />
+            )}
+
             {activeTab === 'explore' && (
               <ExploreView
                 onStorySelect={handleStorySelect}
@@ -397,41 +429,58 @@ export default function MainAppScreen() {
             )}
           </>
         )}
+
+        {/* Quick 1-tap News Shorts entry pill on top-right of feed (leaves BottomNavBar clean) */}
+        {activeTab === 'home' && !isChromeVisible ? (
+          <TouchableOpacity
+            style={styles.floatingShortsPill}
+            activeOpacity={0.82}
+            onPress={handleOpenShorts}
+            accessibilityLabel="Open News Shorts">
+            <View style={styles.floatingShortsDot} />
+            <Ionicons name="play-circle" size={14} color="#FFFFFF" />
+            <Text style={styles.floatingShortsText}>
+              {isTelugu ? 'షార్ట్స్' : 'Shorts'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </Animated.View>
 
       {/* 4. WAY2NEWS STYLE FOOTER BAR (Hidden by default in immersive mode; smoothly slides up on tap) */}
-      <Animated.View
-        pointerEvents={isChromeVisible ? 'auto' : 'none'}
-        style={[
-          styles.bottomNavOverlay,
-          {
-            transform: [
-              {
-                translateY: chromeAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [90, 0],
-                }),
-              },
-            ],
-            opacity: chromeAnim.interpolate({
-              inputRange: [0, 0.2, 1],
-              outputRange: [0, 0.5, 1],
-            }),
-          },
-        ]}>
-        <BottomNavBar
-          isTelugu={isTelugu}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          onHomePress={() => {
-            setActiveTab('home');
-            reelsFeedRef.current?.scrollToIndex(0, true);
-          }}
-          onNewsPlusPress={() => setShowFilterModal(true)}
-          onReloadPress={handleReload}
-          isReloading={refreshing}
-        />
-      </Animated.View>
+      {!isShortsActive ? (
+        <Animated.View
+          pointerEvents={isChromeVisible ? 'auto' : 'none'}
+          style={[
+            styles.bottomNavOverlay,
+            {
+              transform: [
+                {
+                  translateY: chromeAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [90, 0],
+                  }),
+                },
+              ],
+              opacity: chromeAnim.interpolate({
+                inputRange: [0, 0.2, 1],
+                outputRange: [0, 0.5, 1],
+              }),
+            },
+          ]}>
+          <BottomNavBar
+            isTelugu={isTelugu}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            onHomePress={() => {
+              setActiveTab('home');
+              reelsFeedRef.current?.scrollToIndex(0, true);
+            }}
+            onNewsPlusPress={() => setShowFilterModal(true)}
+            onReloadPress={handleReload}
+            isReloading={refreshing}
+          />
+        </Animated.View>
+      ) : null}
 
       {/* 5. FEEDBACK MODAL (Opens on Feedback button click) */}
       <FeedbackModal
@@ -446,6 +495,7 @@ export default function MainAppScreen() {
         selectedCategory={selectedCategory}
         isTelugu={isTelugu}
         onSelectCategory={handleSelectCategory}
+        onOpenShorts={handleOpenShorts}
         onClose={() => setShowFilterModal(false)}
       />
 
@@ -573,5 +623,31 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 480,
     backgroundColor: '#121214',
+  },
+  floatingShortsPill: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    zIndex: 45,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  floatingShortsDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#E50914',
+  },
+  floatingShortsText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
 });

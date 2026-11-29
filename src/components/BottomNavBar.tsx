@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage } from '@/context/LanguageContext';
 import { usePreferences } from '@/context/PreferencesContext';
 
-export type TabKey = 'home' | 'live' | 'feed' | 'videos' | 'explore';
+export type TabKey = 'home' | 'live' | 'feed' | 'videos' | 'explore' | 'shorts';
 
 export interface BottomNavBarProps {
   activeTab?: TabKey;

@@ -21,6 +21,7 @@ interface CategoryFilterModalProps {
   selectedCategory: string;
   isTelugu?: boolean;
   onSelectCategory: (categoryId: string, categoryObj?: NewsCategory) => void;
+  onOpenShorts?: () => void;
   onClose: () => void;
 }
 
@@ -29,6 +30,7 @@ export function CategoryFilterModal({
   selectedCategory,
   isTelugu: propIsTelugu,
   onSelectCategory,
+  onOpenShorts,
   onClose,
 }: CategoryFilterModalProps) {
   const insets = useSafeAreaInsets();
@@ -111,6 +113,37 @@ export function CategoryFilterModal({
             </View>
           ) : (
             <ScrollView contentContainerStyle={styles.list}>
+              {onOpenShorts ? (
+                <TouchableOpacity
+                  style={[
+                    styles.categoryItem,
+                    {
+                      backgroundColor: isLight ? '#FEF2F2' : '#261216',
+                      borderWidth: 1,
+                      borderColor: '#E50914',
+                    },
+                  ]}
+                  onPress={() => {
+                    onClose();
+                    onOpenShorts();
+                  }}>
+                  <View style={styles.categoryLeft}>
+                    <View style={[styles.iconCircle, styles.iconCircleActive]}>
+                      <Ionicons name="play-circle" size={19} color="#FFFFFF" />
+                    </View>
+                    <View>
+                      <Text style={[styles.categoryName, styles.categoryNameActive, { color: palette.textPrimary }]}>
+                        {isTelugu ? 'న్యూస్ షార్ట్స్ (Reels)' : 'News Shorts (Vertical Video)'}
+                      </Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 11, marginTop: 1 }}>
+                        {isTelugu ? 'వేగవంతమైన వార్తా వీడియోలు' : 'Curated national & regional news reels'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#E50914" />
+                </TouchableOpacity>
+              ) : null}
+
               {categories.map((cat) => {
                 const isSelected =
                   selectedCategory === cat.id ||

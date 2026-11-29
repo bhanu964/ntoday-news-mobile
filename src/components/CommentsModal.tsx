@@ -30,6 +30,8 @@ interface CommentsModalProps {
   onClose: () => void;
   onAddComment: (comment: NewsComment) => void;
   onCommentsLoaded?: (comments: NewsComment[]) => void;
+  onFetchComments?: () => Promise<NewsComment[]>;
+  onSubmitComment?: (userName: string, text: string) => Promise<NewsComment>;
 }
 
 export function CommentsModal({
@@ -41,6 +43,8 @@ export function CommentsModal({
   onClose,
   onAddComment,
   onCommentsLoaded,
+  onFetchComments,
+  onSubmitComment,
 }: CommentsModalProps) {
   const insets = useSafeAreaInsets();
   const [commentText, setCommentText] = useState('');
@@ -53,10 +57,11 @@ export function CommentsModal({
   const isTelugu = propIsTelugu !== undefined ? propIsTelugu : ctxIsTelugu;
 
   useEffect(() => {
-    if (!visible || !articleId) return;
+    if (!visible || (!articleId && !onFetchComments)) return;
     let cancelled = false;
     setLoadingComments(true);
-    CommentsService.fetchComments(articleId)
+    const loader = onFetchComments ? onFetchComments() : CommentsService.fetchComments(articleId!);
+    loader
       .then((serverComments) => {
         if (!cancelled) {
           onCommentsLoaded?.(serverComments);
@@ -123,16 +128,20 @@ export function CommentsModal({
     const userName = t.commentsReaderName;
     setCommentText('');
 
-    if (articleId) {
+    if (onSubmitComment || articleId) {
       try {
-        const saved = await CommentsService.addComment(articleId, userName, text);
-        StorageService.addUserCommentHistory({
-          id: saved.id,
-          articleId,
-          articleTitle: storyTitle,
-          text: saved.text,
-          createdAt: new Date().toISOString(),
-        }).catch(() => {});
+        const saved = onSubmitComment
+          ? await onSubmitComment(userName, text)
+          : await CommentsService.addComment(articleId!, userName, text);
+        if (articleId && !onSubmitComment) {
+          StorageService.addUserCommentHistory({
+            id: saved.id,
+            articleId,
+            articleTitle: storyTitle,
+            text: saved.text,
+            createdAt: new Date().toISOString(),
+          }).catch(() => {});
+        }
         onAddComment(saved);
         return;
       } catch (err: unknown) {

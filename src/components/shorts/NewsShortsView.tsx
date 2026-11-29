@@ -12,16 +12,19 @@ import {
   Share,
   Image,
   Alert,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NewsComment } from '@/types/news';
 import { NewsShort } from '@/types/shorts';
+import { SHORTS_NEWS_CATEGORIES } from '@/services/discovery/shortsClassifierTnifa';
 import { ShortsService } from '@/services/shortsService';
 import { CommentsModal } from '@/components/CommentsModal';
 import { ShortVideoPlayer } from './ShortVideoPlayer';
 import { ReportShortModal } from './ReportShortModal';
+import { ShortsDiagnosticsModal } from './ShortsDiagnosticsModal';
 
 interface NewsShortsViewProps {
   isTelugu: boolean;
@@ -53,6 +56,9 @@ export function NewsShortsView({
   const [commentTarget, setCommentTarget] = useState<NewsShort | null>(null);
   const [commentsList, setCommentsList] = useState<NewsComment[]>([]);
   const [reportTarget, setReportTarget] = useState<NewsShort | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [showFilters, setShowFilters] = useState<boolean>(false);
+  const [showDiagnostics, setShowDiagnostics] = useState<boolean>(false);
 
   const flatListRef = useRef<FlatList<NewsShort>>(null);
   const activeProgressRef = useRef<{ id: string; watch: number; pct: number }>({ id: '', watch: 0, pct: 0 });
@@ -67,40 +73,45 @@ export function NewsShortsView({
     return () => sub.remove();
   }, []);
 
-  const loadFeed = useCallback(async (targetPage = 1, append = false) => {
-    if (targetPage === 1 && !append) {
-      setLoading(true);
-      setErrorMsg(null);
-    } else {
-      setLoadingMore(true);
-    }
+  const loadFeed = useCallback(
+    async (targetPage = 1, append = false, forceDiscovery = false) => {
+      if (targetPage === 1 && !append) {
+        setLoading(true);
+        setErrorMsg(null);
+      } else {
+        setLoadingMore(true);
+      }
 
-    try {
-      const res = await ShortsService.fetchShortsFeed({
-        page: targetPage,
-        limit: 10,
-      });
-      setHasMore(res.hasMore);
-      setPage(targetPage);
-      setShorts((prev) => {
-        if (!append) return res.shorts;
-        const existingIds = new Set(prev.map((s) => s.id));
-        return [...prev, ...res.shorts.filter((s) => !existingIds.has(s.id))];
-      });
-      if (!append) {
-        setActiveIndex(0);
-        setIsPaused(false);
-        flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+      try {
+        const res = await ShortsService.fetchShortsFeed({
+          page: targetPage,
+          limit: 10,
+          category: selectedCategory,
+          forceDiscovery,
+        });
+        setHasMore(res.hasMore);
+        setPage(targetPage);
+        setShorts((prev) => {
+          if (!append) return res.shorts;
+          const existingIds = new Set(prev.map((s) => s.id));
+          return [...prev, ...res.shorts.filter((s) => !existingIds.has(s.id))];
+        });
+        if (!append) {
+          setActiveIndex(0);
+          setIsPaused(false);
+          flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        }
+      } catch (err: any) {
+        if (!append) {
+          setErrorMsg(err?.message || 'Unable to load Shorts');
+        }
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
       }
-    } catch (err: any) {
-      if (!append) {
-        setErrorMsg(err?.message || 'Unable to load Shorts');
-      }
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  }, []);
+    },
+    [selectedCategory]
+  );
 
   useEffect(() => {
     loadFeed(1, false);
@@ -347,21 +358,18 @@ export function NewsShortsView({
                   </TouchableOpacity>
                 </View>
 
-                {/* Clean Bottom Title Only (optional real metadata when present from DB) */}
+                {/* Clean Bottom Metadata (Real Publisher & Headline Only) */}
                 <View style={[styles.bottomOverlay, { bottom: Math.max(insets.bottom + 22, 30) }]}>
                   {item.publisherName ? (
                     <Text style={styles.publisherText} numberOfLines={1}>
                       {item.publisherName}
+                      {item.sourcePlatform ? ` • ${item.sourcePlatform.toUpperCase()}` : ''}
+                      {item.timeAgo ? ` • ${item.timeAgo}` : ''}
                     </Text>
                   ) : null}
                   <Text style={styles.headline} numberOfLines={2}>
                     {item.title}
                   </Text>
-                  {item.description ? (
-                    <Text style={styles.description} numberOfLines={2}>
-                      {item.description}
-                    </Text>
-                  ) : null}
                 </View>
               </View>
             );
@@ -369,21 +377,59 @@ export function NewsShortsView({
         />
       )}
 
-      {/* Simple Top Bar: Back Button + Title */}
+      {/* Simple Top Bar: Back Button + Title + Discreet Filter/Diagnostics */}
       <LinearGradient
         colors={['rgba(0,0,0,0.75)', 'transparent']}
         style={[styles.topBar, { paddingTop: Math.max(insets.top + 8, 14) }]}
         pointerEvents="box-none">
         <View style={styles.topRow}>
-          {onBack ? (
-            <TouchableOpacity style={styles.backBtn} onPress={onBack} accessibilityLabel="Back">
-              <Ionicons name="arrow-back" size={21} color="#FFFFFF" />
+          <View style={styles.topLeftGroup}>
+            {onBack ? (
+              <TouchableOpacity style={styles.backBtn} onPress={onBack} accessibilityLabel="Back">
+                <Ionicons name="arrow-back" size={21} color="#FFFFFF" />
+              </TouchableOpacity>
+            ) : null}
+            <Text style={styles.headerTitle}>
+              {isTelugu ? 'షార్ట్స్' : 'Shorts'}
+            </Text>
+          </View>
+
+          <View style={styles.topRightGroup}>
+            <TouchableOpacity
+              style={[styles.topIconBtn, showFilters && styles.topIconBtnActive]}
+              onPress={() => setShowFilters((v) => !v)}
+              accessibilityLabel="Filter news categories">
+              <Ionicons name="options-outline" size={18} color="#FFFFFF" />
             </TouchableOpacity>
-          ) : null}
-          <Text style={styles.headerTitle}>
-            {isTelugu ? 'షార్ట్స్' : 'Shorts'}
-          </Text>
+            <TouchableOpacity
+              style={styles.topIconBtn}
+              onPress={() => setShowDiagnostics(true)}
+              accessibilityLabel="Shorts diagnostics and add URL">
+              <Ionicons name="pulse-outline" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
         </View>
+
+        {showFilters ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterChipsRow}>
+            {SHORTS_NEWS_CATEGORIES.map((cat) => {
+              const active = selectedCategory === cat.slug;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  style={[styles.filterChip, active && styles.filterChipActive]}
+                  onPress={() => setSelectedCategory(cat.slug)}>
+                  <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                    {isTelugu ? cat.name_te : cat.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </LinearGradient>
 
       <CommentsModal
@@ -421,6 +467,13 @@ export function NewsShortsView({
         onClose={() => setReportTarget(null)}
         onSubmitted={(msg) => Alert.alert(isTelugu ? 'ధన్యవాదాలు' : 'Submitted', msg)}
       />
+
+      <ShortsDiagnosticsModal
+        visible={showDiagnostics}
+        isTelugu={isTelugu}
+        onClose={() => setShowDiagnostics(false)}
+        onFeedUpdated={() => loadFeed(1, false, false)}
+      />
     </View>
   );
 }
@@ -448,7 +501,53 @@ const styles = StyleSheet.create({
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
+  },
+  topLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  topIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topIconBtnActive: {
+    backgroundColor: '#E50914',
+  },
+  filterChipsRow: {
+    paddingTop: 10,
+    gap: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: 'rgba(24,24,27,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  filterChipActive: {
+    backgroundColor: '#E50914',
+    borderColor: '#E50914',
+  },
+  filterChipText: {
+    color: '#E4E4E7',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  filterChipTextActive: {
+    color: '#FFFFFF',
   },
   backBtn: {
     width: 36,

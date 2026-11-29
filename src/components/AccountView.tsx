@@ -48,6 +48,7 @@ import {
 } from './account/PreferencesScreens';
 import { FollowUsScreen, PrivacySafetyScreen } from './account/PrivacyFollowScreens';
 import { FeedbackScreen } from './account/FeedbackScreen';
+import { ShortsDiagnosticsModal } from './shorts/ShortsDiagnosticsModal';
 
 type AccountRoute =
   | 'main'
@@ -120,6 +121,7 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
   const [updateSnapshot, setUpdateSnapshot] = useState<AppUpdateSnapshot>(() =>
     AppUpdatesService.getSnapshot()
   );
+  const [showShortsDiagnostics, setShowShortsDiagnostics] = useState(false);
 
   useEffect(() => {
     return AppUpdatesService.subscribe(setUpdateSnapshot);
@@ -782,6 +784,13 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
                 palette={palette}
               />
               <AccountMenuRow
+                icon="videocam-outline"
+                label={isTelugu ? 'షార్ట్స్ డయాగ్నోస్టిక్స్ & సోర్సెస్' : 'Shorts Diagnostics & Sources'}
+                subtitle={isTelugu ? 'YouTube, IG, FB, X స్థితి & URL జోడింపు' : '4-platform discovery status & URL curator'}
+                onPress={() => setShowShortsDiagnostics(true)}
+                palette={palette}
+              />
+              <AccountMenuRow
                 icon="cloud-download-outline"
                 label={isTelugu ? 'యాప్ అప్‌డేట్‌లు' : 'App Updates'}
                 subtitle={
@@ -857,6 +866,12 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
           <ActivityIndicator size="large" color={palette.accent} />
         </View>
       ) : null}
+
+      <ShortsDiagnosticsModal
+        visible={showShortsDiagnostics}
+        isTelugu={isTelugu}
+        onClose={() => setShowShortsDiagnostics(false)}
+      />
 
       {/* MOBILE AUTHENTICATION MODAL (MOBILE -> OTP -> NAME) */}
       <Modal

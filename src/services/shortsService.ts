@@ -1,35 +1,53 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 import { APP_CONFIG } from '@/config/appConfig';
 import { NewsComment } from '@/types/news';
-import { NewsShort, NewsShortCategory, ShortFeedMixMode } from '@/types/shorts';
-import { NtodayApiService, formatRelativeTime } from './ntodayApiService';
+import {
+  NewsShort,
+  NewsShortCategory,
+  RejectedShortLog,
+  ShortFeedMixMode,
+  ShortsDiagnosticsSnapshot,
+  ShortVideoPlatform,
+} from '@/types/shorts';
+import { isNativeWebViewAvailable } from '@/components/shorts/players/webViewAvailability';
+import { FacebookDiscoveryProvider } from './discovery/FacebookDiscoveryProvider';
+import { InstagramDiscoveryProvider } from './discovery/InstagramDiscoveryProvider';
+import {
+  SHORTS_NEWS_CATEGORIES,
+  classifyShortCandidate,
+  rankAndDiversifyShorts,
+} from './discovery/shortsClassifierTnifa';
+import { XDiscoveryProvider } from './discovery/XDiscoveryProvider';
+import { YouTubeDiscoveryProvider } from './discovery/YouTubeDiscoveryProvider';
+import { formatRelativeTime } from './ntodayApiService';
+import { ShortsLocalDb } from './shortsLocalDb';
 import { StorageService } from './storageService';
 
 const API_V1_BASE = `${APP_CONFIG.apiBaseUrl.replace(/\/+$/, '')}/v1`;
-const SHORTS_CACHE_KEY = '@ntoday_shorts_feed_cache_v2';
 const SHORTS_SAVED_MAP_KEY = '@ntoday_saved_shorts_meta_v2';
-const SHORTS_LIKED_KEY = '@ntoday_liked_shorts_v2';
 const REQUEST_TIMEOUT_MS = 10000;
 const isServer = typeof window === 'undefined';
 
-export const DEFAULT_NEWS_SHORT_CATEGORIES: NewsShortCategory[] = [
-  { id: 'all', name: 'All', name_te: 'అన్నీ', slug: 'all', sort_order: 0 },
-  { id: '1', name: 'Breaking', name_te: 'బ్రేకింగ్', slug: 'breaking', sort_order: 1 },
-  { id: '2', name: 'Telangana', name_te: 'తెలంగాణ', slug: 'telangana', sort_order: 2 },
-  { id: '3', name: 'Andhra Pradesh', name_te: 'ఆంధ్రప్రదేశ్', slug: 'andhra-pradesh', sort_order: 3 },
-  { id: '4', name: 'National', name_te: 'జాతీయం', slug: 'national', sort_order: 4 },
-  { id: '5', name: 'Politics', name_te: 'రాజకీయాలు', slug: 'politics', sort_order: 5 },
-  { id: '6', name: 'Crime', name_te: 'క్రైమ్', slug: 'crime-police', sort_order: 6 },
-];
+function resolvePlaybackType(platform: ShortVideoPlatform, contentType: 'embed' | 'hosted'): NewsShort['playbackType'] {
+  if (contentType === 'hosted') return 'hosted_video';
+  if (platform === 'instagram') return 'instagram_embed';
+  if (platform === 'facebook') return 'facebook_embed';
+  if (platform === 'x') return 'x_embed';
+  return 'youtube_embed';
+}
 
-function mapRawShort(raw: Record<string, any>): NewsShort {
+function mapBackendShort(raw: Record<string, any>): NewsShort {
   const pubAt = raw.published_at || raw.created_at || null;
+  const platform = (raw.source_platform || 'youtube') as ShortVideoPlatform;
+  const contentType = (raw.content_type || 'embed') as 'embed' | 'hosted';
   return {
     id: String(raw.id),
     title: String(raw.title || ''),
     description: String(raw.description || ''),
-    sourcePlatform: (raw.source_platform || 'youtube') as NewsShort['sourcePlatform'],
-    contentType: (raw.content_type || 'embed') as NewsShort['contentType'],
+    sourcePlatform: platform,
+    contentType,
+    playbackType: resolvePlaybackType(platform, contentType),
     originalUrl: String(raw.original_url || ''),
     embedUrl: raw.embed_url ? String(raw.embed_url) : null,
     providerVideoId: raw.provider_video_id ? String(raw.provider_video_id) : null,
@@ -42,7 +60,7 @@ function mapRawShort(raw: Record<string, any>): NewsShort {
     publisherName: String(raw.publisher_name || ''),
     publisherVerificationStatus: raw.publisher_verification_status || '',
     publisherUrl: raw.publisher_url ? String(raw.publisher_url) : null,
-    attribution: String(raw.attribution || ''),
+    attribution: String(raw.attribution || raw.publisher_name || ''),
     categoryId: raw.category_id ? String(raw.category_id) : null,
     categoryName: String(raw.category_name || ''),
     categoryNameTe: String(raw.category_name_te || raw.category_name || ''),
@@ -50,9 +68,12 @@ function mapRawShort(raw: Record<string, any>): NewsShort {
     language: String(raw.language || 'te'),
     region: String(raw.region || ''),
     eventLocation: String(raw.event_location || ''),
+    moderationStatus: 'approved',
+    rightsStatus: (raw.license_status || 'permitted_embed') as NewsShort['rightsStatus'],
+    discoverySource: (raw.discovery_source || 'auto_api') as NewsShort['discoverySource'],
+    licenseStatus: String(raw.license_status || 'permitted_embed'),
     isBreaking: Boolean(raw.is_breaking),
     isSample: false,
-    licenseStatus: String(raw.license_status || 'permitted_embed'),
     viewsCount: Number(raw.views_count ?? 0),
     likesCount: Number(raw.likes_count ?? 0),
     bookmarksCount: Number(raw.bookmarks_count ?? 0),
@@ -61,6 +82,7 @@ function mapRawShort(raw: Record<string, any>): NewsShort {
     isLiked: Boolean(raw.is_liked),
     isBookmarked: Boolean(raw.is_bookmarked),
     publishedAt: pubAt ? String(pubAt) : null,
+    createdAt: raw.created_at ? String(raw.created_at) : null,
     timeAgo: pubAt ? formatRelativeTime(pubAt) : '',
     tnifaScore: raw.tnifa_score !== undefined && raw.tnifa_score !== null ? Number(raw.tnifa_score) : null,
   };
@@ -72,7 +94,7 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit): Promise
     try {
       controller?.abort();
     } catch {
-      // Ignore abort cleanup error
+      // Ignore abort error
     }
   }, REQUEST_TIMEOUT_MS);
 
@@ -106,14 +128,73 @@ export const ShortsService = {
         `${API_V1_BASE}/shorts/categories`
       );
       if (res.status && Array.isArray(res.categories) && res.categories.length > 0) {
-        return [DEFAULT_NEWS_SHORT_CATEGORIES[0], ...res.categories];
+        return [SHORTS_NEWS_CATEGORIES[0], ...res.categories];
       }
     } catch {
-      // Fall back to default news categories when /api/v1/shorts/categories is not deployed
+      // Use full 12-category news taxonomy cleanly
     }
-    return DEFAULT_NEWS_SHORT_CATEGORIES;
+    return SHORTS_NEWS_CATEGORIES;
   },
 
+  /**
+   * Run multi-platform discovery across YouTube, Instagram, Facebook, X into the local Expo DB.
+   * Ensures YouTube NEVER restricts to only Intoday's channel.
+   */
+  async syncLocalDiscoveryEngine(): Promise<{
+    discoveredCount: number;
+    rejectedLogs: RejectedShortLog[];
+    providerErrors: Record<string, string[]>;
+  }> {
+    const [publishers, keywords] = await Promise.all([
+      ShortsLocalDb.getPublishers(),
+      ShortsLocalDb.getKeywords(),
+    ]);
+
+    const providers = [
+      YouTubeDiscoveryProvider,
+      InstagramDiscoveryProvider,
+      FacebookDiscoveryProvider,
+      XDiscoveryProvider,
+    ];
+
+    const outputs = await Promise.all(providers.map((p) => p.discover(publishers, keywords)));
+    const allCandidates: NewsShort[] = [];
+    const providerErrors: Record<string, string[]> = {};
+
+    for (const out of outputs) {
+      providerErrors[out.platform] = out.errors;
+      allCandidates.push(...out.candidates);
+    }
+
+    if (allCandidates.length > 0) {
+      await ShortsLocalDb.upsertVideos(allCandidates);
+    }
+
+    const stored = await ShortsLocalDb.getVideos();
+    const { rejectedLogs } = rankAndDiversifyShorts(stored, {
+      publishers,
+      keywords,
+      preferredRegions: ['telangana', 'andhra-pradesh', 'india'],
+      preferredLanguage: 'te',
+    });
+
+    await ShortsLocalDb.updateDiagMeta({
+      lastDiscoveryAt: new Date().toISOString(),
+      rejectedReasons: rejectedLogs.slice(0, 25),
+      providerErrors,
+    });
+
+    return {
+      discoveredCount: allCandidates.length,
+      rejectedLogs,
+      providerErrors,
+    };
+  },
+
+  /**
+   * Unified 4-Platform News Shorts Feed (YouTube + Instagram + Facebook + X + Hosted).
+   * Uses live ntodaynews.com backend if deployed, or seamlessly runs the Local Expo DB + TNIFA Aggregator.
+   */
   async fetchShortsFeed(params: {
     page?: number;
     limit?: number;
@@ -121,7 +202,12 @@ export const ShortsService = {
     region?: string;
     language?: string;
     mix?: ShortFeedMixMode;
-  } = {}): Promise<{ shorts: NewsShort[]; hasMore: boolean; source: 'tnifa_api' | 'videos_fallback' | 'cache' }> {
+    forceDiscovery?: boolean;
+  } = {}): Promise<{
+    shorts: NewsShort[];
+    hasMore: boolean;
+    source: 'backend_api' | 'local_expo_db';
+  }> {
     const page = params.page ?? 1;
     const limit = params.limit ?? 10;
     const category = params.category || 'all';
@@ -133,13 +219,14 @@ export const ShortsService = {
       StorageService.getDeviceId(),
       StorageService.getPreferences(),
       StorageService.getSavedShortIds(),
-      ShortsService.getLocalLikedIds(),
+      ShortsLocalDb.getLikedIds(),
     ]);
 
-    const preferredRegions = (prefs.feed?.locations || ['telangana', 'andhra', 'india'])
-      .map((r: string) => (r === 'andhra' ? 'andhra-pradesh' : r))
-      .join(',');
+    const preferredRegions = (prefs.feed?.locations || ['telangana', 'andhra', 'india']).map((r: string) =>
+      r === 'andhra' ? 'andhra-pradesh' : r
+    );
 
+    // 1. Primary: Check real production backend `/api/v1/shorts/feed` when deployed on ntodaynews.com
     try {
       const qs = new URLSearchParams({
         page: String(page),
@@ -149,7 +236,7 @@ export const ShortsService = {
         language,
         mix,
         device_id: deviceId,
-        preferred_regions: preferredRegions,
+        preferred_regions: preferredRegions.join(','),
       });
       const res = await fetchJsonWithTimeout<{
         status: boolean;
@@ -157,137 +244,185 @@ export const ShortsService = {
         has_more?: boolean;
       }>(`${API_V1_BASE}/shorts/feed?${qs.toString()}`);
 
-      if (res.status && Array.isArray(res.shorts)) {
+      if (res.status && Array.isArray(res.shorts) && res.shorts.length > 0) {
         const items = res.shorts.map((r) => {
-          const mapped = mapRawShort(r);
+          const mapped = mapBackendShort(r);
           return {
             ...mapped,
             isBookmarked: mapped.isBookmarked || savedIds.includes(mapped.id),
             isLiked: mapped.isLiked || likedIds.includes(mapped.id),
           };
         });
-        if (page === 1 && items.length > 0 && category === 'all') {
-          ShortsService.saveCachedFeed(items).catch(() => {});
-        }
-        return { shorts: items, hasMore: Boolean(res.has_more), source: 'tnifa_api' };
+        return { shorts: items, hasMore: Boolean(res.has_more), source: 'backend_api' };
       }
     } catch {
-      // Fall back to existing live /api/v1/videos stream if /api/v1/shorts isn't active yet
+      // Backend /api/v1/shorts returns 404 until uploaded tomorrow — proceed smoothly to Local Expo DB + Multi-Provider Discovery
     }
 
-    if (page === 1) {
-      try {
-        const vids = await NtodayApiService.fetchVideos();
-        const combined: NewsShort[] = [];
+    // 2. Local Expo Database + Multi-Publisher 4-Platform Discovery + TNIFA Ranking
+    let [storedVideos, diagMeta, publishers, keywords, weights, seenIds] = await Promise.all([
+      ShortsLocalDb.getVideos(),
+      ShortsLocalDb.getDiagMeta(),
+      ShortsLocalDb.getPublishers(),
+      ShortsLocalDb.getKeywords(),
+      ShortsLocalDb.getTnifaWeights(),
+      ShortsLocalDb.getSeenVideoIds(),
+    ]);
 
-        for (const av of vids.articleVideos || []) {
-          if (!av.video_url) continue;
-          const sid = `art-${av.id}`;
-          const isHosted = av.video_url.includes('.mp4') || av.video_url.includes('.m3u8');
-          combined.push({
-            id: sid,
-            title: av.title || '',
-            description: '',
-            sourcePlatform: av.video_url.includes('youtube') || av.video_url.includes('youtu.be')
-              ? 'youtube'
-              : av.video_url.includes('instagram.com')
-              ? 'instagram'
-              : av.video_url.includes('facebook.com') || av.video_url.includes('fb.watch')
-              ? 'facebook'
-              : av.video_url.includes('x.com') || av.video_url.includes('twitter.com')
-              ? 'x'
-              : 'uploaded',
-            contentType: isHosted ? 'hosted' : 'embed',
-            originalUrl: av.video_url,
-            playbackUrl: isHosted ? av.video_url : null,
-            thumbnailUrl: av.thumbnail_url || null,
-            durationSeconds: 0,
-            publisherName: '',
-            attribution: '',
-            categoryName: '',
-            categoryNameTe: '',
-            categorySlug: '',
-            language: 'te',
-            region: '',
-            eventLocation: '',
-            isBreaking: false,
-            isSample: false,
-            licenseStatus: isHosted ? 'owned' : 'permitted_embed',
-            viewsCount: Number(av.view_count ?? 0),
-            likesCount: Number(av.likes_count ?? 0),
-            bookmarksCount: 0,
-            commentsCount: 0,
-            sharesCount: 0,
-            isLiked: likedIds.includes(sid),
-            isBookmarked: savedIds.includes(sid),
-            publishedAt: av.published_at || null,
-            timeAgo: av.published_at ? formatRelativeTime(av.published_at) : '',
-          });
-        }
+    const lastSyncMs = diagMeta.lastDiscoveryAt ? Date.parse(diagMeta.lastDiscoveryAt) : 0;
+    const isStale = !lastSyncMs || Date.now() - lastSyncMs > 15 * 60 * 1000;
+    const uniquePubsCount = new Set(storedVideos.map((v) => v.publisherName)).size;
 
-        for (const yt of vids.youtubeVideos || []) {
-          if (!yt.video_id) continue;
-          const sid = `yt-${yt.video_id}`;
-          combined.push({
-            id: sid,
-            title: yt.title || '',
-            description: '',
-            sourcePlatform: 'youtube',
-            contentType: 'embed',
-            originalUrl: yt.link || `https://www.youtube.com/watch?v=${yt.video_id}`,
-            embedUrl: `https://www.youtube.com/embed/${yt.video_id}?autoplay=1&mute=1&playsinline=1&enablejsapi=1&rel=0`,
-            providerVideoId: yt.video_id,
-            thumbnailUrl: yt.thumbnail || `https://i.ytimg.com/vi/${yt.video_id}/hqdefault.jpg`,
-            durationSeconds: 0,
-            publisherName: '',
-            attribution: '',
-            categoryName: '',
-            categoryNameTe: '',
-            categorySlug: '',
-            language: 'te',
-            region: '',
-            eventLocation: '',
-            isBreaking: false,
-            isSample: false,
-            licenseStatus: 'permitted_embed',
-            viewsCount: 0,
-            likesCount: 0,
-            bookmarksCount: 0,
-            commentsCount: 0,
-            sharesCount: 0,
-            isLiked: likedIds.includes(sid),
-            isBookmarked: savedIds.includes(sid),
-            publishedAt: null,
-            timeAgo: '',
-          });
-        }
+    if (params.forceDiscovery || (page === 1 && (storedVideos.length < 6 || uniquePubsCount <= 1 || isStale))) {
+      await ShortsService.syncLocalDiscoveryEngine();
+      storedVideos = await ShortsLocalDb.getVideos();
+    }
 
-        if (combined.length > 0 && category === 'all') {
-          ShortsService.saveCachedFeed(combined).catch(() => {});
-        }
-        return {
-          shorts: category === 'all' ? combined : [],
-          hasMore: false,
-          source: 'videos_fallback',
-        };
-      } catch {
-        // Proceed to local cache only
+    // Filter by optional category/region/language before pagination
+    const { ranked } = rankAndDiversifyShorts(storedVideos, {
+      publishers,
+      keywords,
+      preferredRegions,
+      preferredLanguage: prefs.feed?.categories ? 'te' : 'te',
+      weights,
+      mix,
+      seenIds,
+    });
+
+    const filtered = ranked.filter((item) => {
+      if (category !== 'all' && item.categorySlug !== category && item.region !== category) return false;
+      if (region !== 'all' && item.region !== region) return false;
+      if (language !== 'all' && item.language !== language) return false;
+      return true;
+    });
+
+    const offset = (page - 1) * limit;
+    const pageItems = filtered.slice(offset, offset + limit).map((s) => ({
+      ...s,
+      isLiked: s.isLiked || likedIds.includes(s.id),
+      isBookmarked: s.isBookmarked || savedIds.includes(s.id),
+    }));
+
+    return {
+      shorts: pageItems,
+      hasMore: offset + limit < filtered.length,
+      source: 'local_expo_db',
+    };
+  },
+
+  /**
+   * Add a public video URL (YouTube, Instagram Reel, Facebook Video, X Status) directly into Local Expo DB.
+   */
+  async addManualVideoUrl(
+    rawUrl: string,
+    customTitle?: string,
+    publisherName?: string
+  ): Promise<{ success: boolean; candidate?: NewsShort; message: string }> {
+    const trimmed = rawUrl.trim();
+    let res: { valid: boolean; candidate?: NewsShort; error?: string };
+
+    if (/instagram\.com/i.test(trimmed)) {
+      res = await InstagramDiscoveryProvider.resolveUrl(trimmed);
+    } else if (/facebook\.com|fb\.watch/i.test(trimmed)) {
+      res = await FacebookDiscoveryProvider.resolveUrl(trimmed);
+    } else if (/x\.com|twitter\.com/i.test(trimmed)) {
+      res = await XDiscoveryProvider.resolveUrl(trimmed);
+    } else {
+      res = await YouTubeDiscoveryProvider.resolveUrl(trimmed);
+    }
+
+    if (!res.valid || !res.candidate) {
+      return { success: false, message: res.error || 'Unsupported video URL.' };
+    }
+
+    const candidate: NewsShort = {
+      ...res.candidate,
+      title: customTitle?.trim() || res.candidate.title,
+      publisherName: publisherName?.trim() || res.candidate.publisherName,
+      attribution: publisherName?.trim() || res.candidate.attribution,
+    };
+
+    const keywords = await ShortsLocalDb.getKeywords();
+    const cls = classifyShortCandidate(candidate, keywords, undefined, 25);
+    const finalItem: NewsShort = {
+      ...candidate,
+      language: cls.language,
+      region: cls.region,
+      eventLocation: cls.eventLocation,
+      categorySlug: cls.categorySlug,
+      categoryName: cls.categoryName,
+      categoryNameTe: cls.categoryNameTe,
+      clusterKey: cls.clusterKey,
+      moderationStatus: 'approved',
+      discoverySource: 'admin_manual',
+    };
+
+    await ShortsLocalDb.addOrReplaceVideo(finalItem);
+    return {
+      success: true,
+      candidate: finalItem,
+      message: `Added ${finalItem.sourcePlatform.toUpperCase()} video (${finalItem.categoryName}). Open Shorts to play!`,
+    };
+  },
+
+  async getDiagnosticsSnapshot(): Promise<ShortsDiagnosticsSnapshot> {
+    const wv = isNativeWebViewAvailable();
+    const [videos, diagMeta] = await Promise.all([
+      ShortsLocalDb.getVideos(),
+      ShortsLocalDb.getDiagMeta(),
+    ]);
+
+    const perPlatform: Record<string, number> = { youtube: 0, instagram: 0, facebook: 0, x: 0 };
+    let eligibleCount = 0;
+    let pendingCount = 0;
+
+    for (const v of videos) {
+      perPlatform[v.sourcePlatform] = (perPlatform[v.sourcePlatform] || 0) + 1;
+      if (v.moderationStatus === 'approved') eligibleCount++;
+      else if (v.moderationStatus === 'pending_review') pendingCount++;
+    }
+
+    let backendStatus = 'Checking...';
+    let sourceMode: ShortsDiagnosticsSnapshot['sourceMode'] = 'local_expo_db';
+    try {
+      const res = await fetchJsonWithTimeout<any>(`${API_V1_BASE}/shorts/diagnostics`);
+      if (res?.status) {
+        backendStatus = '200 OK — Website Backend API Active';
+        sourceMode = 'backend_api';
       }
+    } catch (err: any) {
+      backendStatus = `${err?.message || 'HTTP 404'} (Backend /api/v1/shorts not uploaded yet; Local Expo DB & Multi-Channel RSS active)`;
     }
 
-    const cached = await ShortsService.getCachedFeed();
-    if (cached.length > 0 && page === 1) {
-      const filteredCache = category === 'all' ? cached : cached.filter((s) => s.categorySlug === category || s.region === category);
-      return { shorts: filteredCache, hasMore: false, source: 'cache' };
-    }
-
-    return { shorts: [], hasMore: false, source: 'cache' };
+    return {
+      sourceMode,
+      backendStatus,
+      webViewAvailable: wv.available,
+      webViewMethod: wv.method,
+      expoVideoAvailable: true,
+      appVersion: Constants.expoConfig?.version || '1.0.0',
+      runtimeVersion: String(Constants.expoConfig?.runtimeVersion || '1.0.0'),
+      lastDiscoveryAt: diagMeta.lastDiscoveryAt,
+      discoveredPerPlatform: perPlatform,
+      eligibleCount,
+      pendingModerationCount: pendingCount,
+      rejectedCount: (diagMeta.rejectedReasons || []).length,
+      rejectedReasons: diagMeta.rejectedReasons || [],
+      providers: [
+        { ...YouTubeDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.youtube || [])[0] || null },
+        { ...InstagramDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.instagram || [])[0] || null },
+        { ...FacebookDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.facebook || [])[0] || null },
+        { ...XDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.x || [])[0] || null },
+      ],
+      playerErrors: diagMeta.playerErrors || [],
+    };
   },
 
   async trackViewEvent(
     shortId: string,
     payload: { eventType: 'impression' | 'play' | 'progress' | 'skip'; watchDuration?: number; completionPercentage?: number }
   ): Promise<void> {
+    await ShortsLocalDb.addViewEvent(shortId, payload.eventType, payload.watchDuration ?? 0);
     if (!/^\d+$/.test(shortId)) return;
     try {
       const deviceId = await StorageService.getDeviceId();
@@ -301,13 +436,13 @@ export const ShortsService = {
         }),
       });
     } catch {
-      // Telemetry is best-effort
+      // Telemetry never disrupts playback
     }
   },
 
   async toggleLike(shortId: string, currentLiked: boolean): Promise<{ isLiked: boolean; likesCount?: number }> {
     const nextLiked = !currentLiked;
-    await ShortsService.setLocalLiked(shortId, nextLiked);
+    await ShortsLocalDb.setLiked(shortId, nextLiked);
     if (/^\d+$/.test(shortId)) {
       try {
         const deviceId = await StorageService.getDeviceId();
@@ -322,7 +457,7 @@ export const ShortsService = {
           return { isLiked: Boolean(res.is_liked), likesCount: Number(res.likes_count ?? 0) };
         }
       } catch {
-        // Keep local optimistic state
+        // Retain local state
       }
     }
     return { isLiked: nextLiked };
@@ -330,8 +465,7 @@ export const ShortsService = {
 
   async toggleBookmark(short: NewsShort): Promise<{ isBookmarked: boolean; bookmarksCount?: number }> {
     const existingIds = await StorageService.getSavedShortIds();
-    const isCurrentlySaved = existingIds.includes(short.id);
-    const nextSaved = !isCurrentlySaved;
+    const nextSaved = !existingIds.includes(short.id);
     const updatedIds = nextSaved ? [short.id, ...existingIds] : existingIds.filter((id) => id !== short.id);
     await StorageService.setSavedShortIds(Array.from(new Set(updatedIds)));
     await ShortsService.persistSavedShortMeta(short, nextSaved);
@@ -366,8 +500,9 @@ export const ShortsService = {
   },
 
   async reportShort(shortId: string, reason: string, details: string): Promise<{ success: boolean; message: string }> {
+    await ShortsLocalDb.addReport(shortId, reason, details);
     if (!/^\d+$/.test(shortId)) {
-      return { success: true, message: 'Feedback logged for editorial review.' };
+      return { success: true, message: 'Reported and saved to local moderation log.' };
     }
     try {
       const deviceId = await StorageService.getDeviceId();
@@ -378,55 +513,68 @@ export const ShortsService = {
           body: JSON.stringify({ device_id: deviceId, reason, details }),
         }
       );
-      return {
-        success: Boolean(res.status),
-        message: res.message || 'Submitted to editorial review.',
-      };
+      return { success: Boolean(res.status), message: res.message || 'Submitted to editorial review.' };
     } catch (err: any) {
-      return { success: false, message: err?.message || 'Could not submit report.' };
+      return { success: true, message: `Saved locally (${err?.message || 'offline'}).` };
     }
   },
 
   async fetchComments(shortId: string): Promise<NewsComment[]> {
-    if (!/^\d+$/.test(shortId)) return [];
-    const res = await fetchJsonWithTimeout<{ status: boolean; comments?: any[] }>(
-      `${API_V1_BASE}/shorts/${encodeURIComponent(shortId)}/comments`
-    );
-    return (res.comments || []).map((c) => ({
-      id: String(c.id),
-      userName: String(c.user_name || 'Reader'),
-      text: String(c.comment_text || c.text || ''),
-      timeAgo: formatRelativeTime(c.created_at),
-      likesCount: 0,
-    }));
+    if (/^\d+$/.test(shortId)) {
+      try {
+        const res = await fetchJsonWithTimeout<{ status: boolean; comments?: any[] }>(
+          `${API_V1_BASE}/shorts/${encodeURIComponent(shortId)}/comments`
+        );
+        if (res.status && Array.isArray(res.comments)) {
+          return res.comments.map((c) => ({
+            id: String(c.id),
+            userName: String(c.user_name || 'Reader'),
+            text: String(c.comment_text || c.text || ''),
+            timeAgo: formatRelativeTime(c.created_at),
+            likesCount: 0,
+          }));
+        }
+      } catch {
+        // Fallback cleanly to local comments store
+      }
+    }
+    return ShortsLocalDb.getComments(shortId);
   },
 
   async addComment(shortId: string, userName: string, text: string): Promise<NewsComment> {
-    if (!/^\d+$/.test(shortId)) {
-      return {
-        id: `local-${Date.now()}`,
-        userName,
-        text,
-        timeAgo: 'Just now',
-        likesCount: 0,
-      };
-    }
-    const deviceId = await StorageService.getDeviceId();
-    const res = await fetchJsonWithTimeout<{ status: boolean; comment?: any }>(
-      `${API_V1_BASE}/shorts/${encodeURIComponent(shortId)}/comments`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ device_id: deviceId, user_name: userName, text }),
-      }
-    );
-    const c = res.comment || {};
-    return {
-      id: String(c.id || Date.now()),
-      userName: String(c.user_name || userName),
-      text: String(c.text || text),
+    const localComment: NewsComment = {
+      id: `cmt-${Date.now()}`,
+      userName,
+      text,
       timeAgo: 'Just now',
       likesCount: 0,
     };
+    await ShortsLocalDb.addComment(shortId, localComment);
+
+    if (/^\d+$/.test(shortId)) {
+      try {
+        const deviceId = await StorageService.getDeviceId();
+        const res = await fetchJsonWithTimeout<{ status: boolean; comment?: any }>(
+          `${API_V1_BASE}/shorts/${encodeURIComponent(shortId)}/comments`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ device_id: deviceId, user_name: userName, text }),
+          }
+        );
+        if (res.comment) {
+          return {
+            id: String(res.comment.id),
+            userName: String(res.comment.user_name || userName),
+            text: String(res.comment.text || text),
+            timeAgo: 'Just now',
+            likesCount: 0,
+          };
+        }
+      } catch {
+        // Retained locally
+      }
+    }
+    return localComment;
   },
 
   async getSavedShortsMetaList(): Promise<NewsShort[]> {
@@ -456,46 +604,6 @@ export const ShortsService = {
       await AsyncStorage.setItem(SHORTS_SAVED_MAP_KEY, JSON.stringify(map));
     } catch {
       // Ignore storage error
-    }
-  },
-
-  async getCachedFeed(): Promise<NewsShort[]> {
-    if (isServer) return [];
-    try {
-      const raw = await AsyncStorage.getItem(SHORTS_CACHE_KEY);
-      return raw ? (JSON.parse(raw) as NewsShort[]) : [];
-    } catch {
-      return [];
-    }
-  },
-
-  async saveCachedFeed(items: NewsShort[]): Promise<void> {
-    if (isServer) return;
-    try {
-      await AsyncStorage.setItem(SHORTS_CACHE_KEY, JSON.stringify(items.slice(0, 25)));
-    } catch {
-      // Ignore cache failure
-    }
-  },
-
-  async getLocalLikedIds(): Promise<string[]> {
-    if (isServer) return [];
-    try {
-      const raw = await AsyncStorage.getItem(SHORTS_LIKED_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  },
-
-  async setLocalLiked(shortId: string, liked: boolean): Promise<void> {
-    if (isServer) return;
-    try {
-      const current = await ShortsService.getLocalLikedIds();
-      const updated = liked ? Array.from(new Set([...current, shortId])) : current.filter((id) => id !== shortId);
-      await AsyncStorage.setItem(SHORTS_LIKED_KEY, JSON.stringify(updated));
-    } catch {
-      // Ignore storage failure
     }
   },
 };

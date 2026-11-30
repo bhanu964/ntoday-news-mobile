@@ -5,6 +5,7 @@ import { VideoPlaybackProviderProps } from './types';
 
 export function InstagramPlaybackProvider({
   short,
+  isPaused,
   onReady,
   onError,
 }: VideoPlaybackProviderProps) {
@@ -12,6 +13,14 @@ export function InstagramPlaybackProvider({
     short.embedUrl ||
     (short.providerVideoId ? `https://www.instagram.com/reel/${short.providerVideoId}/embed/` : '');
   const NativeWebView = getWebViewComponent();
+  const webViewRef = React.useRef<any>(null);
+
+  React.useEffect(() => {
+    if (!isPaused || Platform.OS === 'web' || !webViewRef.current?.injectJavaScript) return;
+    webViewRef.current.injectJavaScript(
+      `try{document.querySelectorAll('video').forEach(function(v){v.pause();});}catch(e){}true;`
+    );
+  }, [isPaused]);
 
   if (!embedUrl) {
     onError('Missing official Instagram embed URL.');
@@ -39,29 +48,32 @@ export function InstagramPlaybackProvider({
   const html = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;}iframe{width:100%;height:100%;border:0;}</style></head><body><iframe src="${embedUrl.replace(/"/g, '&quot;')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen scrolling="no"></iframe></body></html>`;
 
   return (
-    <NativeWebView
-      style={styles.webview}
-      containerStyle={styles.webviewContainer}
-      source={{ html, baseUrl: 'https://ntodaynews.com' }}
-      userAgent={MOBILE_CHROMIUM_UA}
-      originWhitelist={['*']}
-      mixedContentMode="compatibility"
-      thirdPartyCookiesEnabled
-      allowsInlineMediaPlayback
-      mediaPlaybackRequiresUserAction={false}
-      javaScriptEnabled
-      domStorageEnabled
-      javaScriptCanOpenWindowsAutomatically={false}
-      setSupportMultipleWindows={false}
-      onRenderProcessGone={() => onError('Instagram WebView render process stopped')}
-      onLoadEnd={onReady}
-      onHttpError={(e: any) => {
-        if ((e?.nativeEvent?.statusCode || 200) >= 400) {
-          onError(`Instagram embed returned HTTP ${e.nativeEvent.statusCode}`);
-        }
-      }}
-      onError={(e: any) => onError(e?.nativeEvent?.description || 'Instagram WebView error')}
-    />
+    <View style={StyleSheet.absoluteFill} collapsable={false}>
+      <NativeWebView
+        ref={webViewRef}
+        style={styles.webview}
+        containerStyle={styles.webviewContainer}
+        source={{ html, baseUrl: 'https://ntodaynews.com' }}
+        userAgent={MOBILE_CHROMIUM_UA}
+        originWhitelist={['*']}
+        mixedContentMode="compatibility"
+        thirdPartyCookiesEnabled
+        allowsInlineMediaPlayback
+        mediaPlaybackRequiresUserAction={false}
+        javaScriptEnabled
+        domStorageEnabled
+        javaScriptCanOpenWindowsAutomatically={false}
+        setSupportMultipleWindows={false}
+        onRenderProcessGone={() => onError('Instagram WebView render process stopped')}
+        onLoadEnd={onReady}
+        onHttpError={(e: any) => {
+          if ((e?.nativeEvent?.statusCode || 200) >= 400) {
+            onError(`Instagram embed returned HTTP ${e.nativeEvent.statusCode}`);
+          }
+        }}
+        onError={(e: any) => onError(e?.nativeEvent?.description || 'Instagram WebView error')}
+      />
+    </View>
   );
 }
 

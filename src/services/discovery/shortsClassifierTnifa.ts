@@ -45,8 +45,8 @@ const BLOCKED_NON_NEWS_TERMS = [
 const STRONG_NEWS_SIGNALS = [
   'news', 'breaking', 'live', 'bulletin', 'update', 'report', 'india', 'telangana',
   'hyderabad', 'andhra', 'amaravati', 'vijayawada', 'visakhapatnam', 'delhi', 'parliament',
-  'government', 'minister', 'cm ', 'pm ', 'police', 'crime', 'fir', 'arrest', 'election',
-  'cabinet', 'budget', 'court', 'traffic', 'weather', 'cyclone',
+  'government', 'govt', 'policy', 'assembly', 'minister', 'cm ', 'pm ', 'police', 'crime',
+  'fir', 'arrest', 'election', 'cabinet', 'budget', 'court', 'traffic', 'weather', 'cyclone',
   'వార్త', 'న్యూస్', 'బ్రేకింగ్', 'ప్రభుత్వ', 'మంత్రి', 'పోలీసు', 'క్రైమ్', 'కేసు',
   'అరెస్ట్', 'తెలంగాణ', 'ఆంధ్ర', 'హైదరాబాద్', 'విజయవాడ', 'అమరావతి', 'ఎన్నిక',
   'समाचार', 'खबर', 'सरकार', 'पुलिस', 'तेलंगाना', 'आंध्र', 'भारत', 'संसद',
@@ -205,7 +205,7 @@ export function classifyShortCandidate(
 }
 
 /**
- * Client-side TNIFA eligibility + weighted scoring + 4-platform & publisher diversity re-ranking.
+ * Client-side TNIFA eligibility + weighted scoring + 3-platform (Facebook, Instagram, X) & publisher diversity re-ranking.
  */
 export function rankAndDiversifyShorts(
   candidates: NewsShort[],
@@ -230,8 +230,17 @@ export function rankAndDiversifyShorts(
     if (item.rightsStatus === 'revoked') continue;
 
     const pub = (item.publisherId ? pubMap.get(item.publisherId) : undefined)
-      || options.publishers.find((p) => p.name.toLowerCase() === item.publisherName.toLowerCase());
-    const cls = classifyShortCandidate(item, options.keywords, pub, weights.minRelevanceThreshold);
+      || options.publishers.find(
+        (p) =>
+          p.name.toLowerCase() === item.publisherName.toLowerCase() ||
+          (item.publisherName.trim().length >= 3 &&
+            p.name.toLowerCase().startsWith(item.publisherName.trim().toLowerCase()))
+      );
+    const effectiveThreshold =
+      item.discoverySource === 'admin_manual'
+        ? Math.min(weights.minRelevanceThreshold, 25)
+        : weights.minRelevanceThreshold;
+    const cls = classifyShortCandidate(item, options.keywords, pub, effectiveThreshold);
     if (!cls.eligible) {
       rejectedLogs.push({
         title: item.title,
@@ -308,7 +317,8 @@ export function rankAndDiversifyShorts(
       eff -= pc * weights.samePublisherPenalty;
       eff -= cc * weights.sameClusterPenalty;
       if (pKey === lastPublisher) eff -= 22;
-      if (c.sourcePlatform !== lastPlatform && plc === 0) eff += 6; // Interleave platforms cleanly when available
+      if (lastPlatform !== '' && c.sourcePlatform === lastPlatform) eff -= 14;
+      if (c.sourcePlatform !== lastPlatform) eff += plc === 0 ? 12 : 6; // Interleave FB, IG, and X cleanly
 
       if (eff > bestEff) {
         bestEff = eff;

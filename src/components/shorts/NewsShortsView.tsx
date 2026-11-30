@@ -23,6 +23,7 @@ import { SHORTS_NEWS_CATEGORIES } from '@/services/discovery/shortsClassifierTni
 import { ShortsService } from '@/services/shortsService';
 import { CommentsModal } from '@/components/CommentsModal';
 import { ShortVideoPlayer } from './ShortVideoPlayer';
+import { openExternalPlatformUrl } from './players/webViewAvailability';
 import { ReportShortModal } from './ReportShortModal';
 import { ShortsDiagnosticsModal } from './ShortsDiagnosticsModal';
 
@@ -386,6 +387,15 @@ export function NewsShortsView({
                   <TouchableOpacity style={styles.actionBtn} onPress={() => handleShare(item)}>
                     <Ionicons name="share-social-outline" size={24} color="#FFFFFF" />
                   </TouchableOpacity>
+
+                  {item.originalUrl ? (
+                    <TouchableOpacity
+                      style={styles.actionBtn}
+                      onPress={() => openExternalPlatformUrl(item.originalUrl)}
+                      accessibilityLabel="Open original post">
+                      <Ionicons name="open-outline" size={22} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  ) : null}
 
                   <TouchableOpacity style={styles.actionBtn} onPress={() => setReportTarget(item)}>
                     <Ionicons name="flag-outline" size={20} color="#D4D4D8" />

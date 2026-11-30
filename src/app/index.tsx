@@ -25,6 +25,7 @@ import { AccountView } from '@/components/AccountView';
 import { LiveView } from '@/components/LiveView';
 import { VideosView } from '@/components/VideosView';
 import { NewsShortsView } from '@/components/shorts/NewsShortsView';
+import { ShortsService } from '@/services/shortsService';
 import { FeedbackModal } from '@/components/FeedbackModal';
 import { CategoryFilterModal } from '@/components/CategoryFilterModal';
 import { NewsArticle, NewsCategory, NewsComment, TopStory, FeedbackSubmission } from '@/types/news';
@@ -233,6 +234,14 @@ export default function MainAppScreen() {
   }, [chromeAnim]);
 
   useEffect(() => {
+    // Pre-warm multi-channel News Shorts DB quietly after boot so Shorts open instantly
+    const warmTimer = setTimeout(() => {
+      ShortsService.syncLocalDiscoveryEngine().catch(() => {});
+    }, 1500);
+    return () => clearTimeout(warmTimer);
+  }, []);
+
+  useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (activeTab === 'shorts' && !showAccountModal && !showFilterModal) {
@@ -418,6 +427,7 @@ export default function MainAppScreen() {
               <NewsShortsView
                 isTelugu={isTelugu}
                 isActiveScreen={true}
+                containerHeight={containerHeight}
                 onBack={() => setActiveTab('home')}
               />
             )}

@@ -26,153 +26,9 @@ const DB_KEYS = {
 const isServer = typeof window === 'undefined';
 
 /**
- * Verified public Telugu & Indian news channels (each confirmed RSS 200 OK).
- * Intoday is one publisher among multiple channels—never the sole restriction.
+ * Verified public Telugu & Indian news sources for Facebook, Instagram, and X.
  */
 export const DEFAULT_LOCAL_PUBLISHERS: ShortPublisher[] = [
-  {
-    id: 'pub-tv9',
-    name: 'TV9 Telugu',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@TV9TeluguLive',
-    platformChannelId: 'UCPXTXMecYqnRKNdqdVOGSFg',
-    region: 'telangana',
-    language: 'te',
-    categorySlug: 'breaking',
-    trustLevel: 90,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-ntv',
-    name: 'NTV Telugu',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@NTVTelugu',
-    platformChannelId: 'UCumtYpCY26F6Jr3satUgMvA',
-    region: 'telangana',
-    language: 'te',
-    categorySlug: 'breaking',
-    trustLevel: 90,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-abn',
-    name: 'ABN Telugu',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@abntelugutv',
-    platformChannelId: 'UC_2irx_BQR7RsBKmUV9fePQ',
-    region: 'andhra-pradesh',
-    language: 'te',
-    categorySlug: 'andhra-pradesh',
-    trustLevel: 88,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-sakshi',
-    name: 'Sakshi TV',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@SakshiTV',
-    platformChannelId: 'UCZ9m4KOh8Ei60428xeGYDCQ',
-    region: 'andhra-pradesh',
-    language: 'te',
-    categorySlug: 'andhra-pradesh',
-    trustLevel: 88,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-v6',
-    name: 'V6 News Telugu',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@V6NewsTelugu',
-    platformChannelId: 'UCDCMjD1XIAsCZsYHNMGVcog',
-    region: 'telangana',
-    language: 'te',
-    categorySlug: 'telangana',
-    trustLevel: 89,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-tnews',
-    name: 'T News Telugu',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@TNewsTelugu',
-    platformChannelId: 'UCu6edg8_eu3-A8ylgaWereA',
-    region: 'telangana',
-    language: 'te',
-    categorySlug: 'telangana',
-    trustLevel: 86,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-etv-ap',
-    name: 'ETV Andhra Pradesh',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@etvandhrapradesh',
-    platformChannelId: 'UCJi8M0hRKjz8SLPvJKEVTOg',
-    region: 'andhra-pradesh',
-    language: 'te',
-    categorySlug: 'andhra-pradesh',
-    trustLevel: 92,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-etv-ts',
-    name: 'ETV Telangana',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@etvtelangana',
-    platformChannelId: 'UC6ickpgDIsltU_-8CbZaksQ',
-    region: 'telangana',
-    language: 'te',
-    categorySlug: 'telangana',
-    trustLevel: 92,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-10tv',
-    name: '10TV News Telugu',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@10TVNewsTelugu',
-    platformChannelId: 'UCfymZbh17_3T_UhgjkQ9fRQ',
-    region: 'telangana',
-    language: 'te',
-    categorySlug: 'breaking',
-    trustLevel: 87,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-dd',
-    name: 'DD News',
-    platform: 'youtube',
-    officialAccountUrl: 'https://www.youtube.com/@DDNews',
-    platformChannelId: 'UCKwucPzHZ7zCUIf7If-Wo1g',
-    region: 'india',
-    language: 'hi',
-    categorySlug: 'national',
-    trustLevel: 95,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
-  {
-    id: 'pub-intoday',
-    name: 'Intoday News Telugu',
-    platform: 'youtube',
-    officialAccountUrl: 'https://youtube.com/@ntodaynews',
-    platformChannelId: 'UCti6SpfXgaHXbmNHKyX2GJA',
-    region: 'telangana',
-    language: 'te',
-    categorySlug: 'breaking',
-    trustLevel: 91,
-    verificationStatus: 'verified',
-    isActive: true,
-  },
   {
     id: 'pub-intoday-ig',
     name: 'NTODAY Instagram',
@@ -251,13 +107,27 @@ async function writeJson(key: string, value: unknown): Promise<void> {
 
 export const ShortsLocalDb = {
   async getVideos(): Promise<NewsShort[]> {
-    return readJson<NewsShort[]>(DB_KEYS.videos, []);
+    const raw = await readJson<NewsShort[]>(DB_KEYS.videos, []);
+    const filtered = raw.filter(
+      (v) =>
+        (v?.sourcePlatform as string) !== 'youtube' &&
+        (v?.playbackType as string) !== 'youtube_embed',
+    );
+    if (filtered.length !== raw.length) {
+      await writeJson(DB_KEYS.videos, filtered);
+    }
+    return filtered;
   },
 
   async upsertVideos(items: NewsShort[]): Promise<void> {
+    const cleanItems = items.filter(
+      (v) =>
+        (v?.sourcePlatform as string) !== 'youtube' &&
+        (v?.playbackType as string) !== 'youtube_embed',
+    );
     const existing = await ShortsLocalDb.getVideos();
     const map = new Map<string, NewsShort>(existing.map((v) => [v.id, v]));
-    for (const item of items) {
+    for (const item of cleanItems) {
       const prev = map.get(item.id);
       map.set(item.id, prev ? { ...item, isLiked: prev.isLiked, isBookmarked: prev.isBookmarked, likesCount: Math.max(item.likesCount, prev.likesCount) } : item);
     }
@@ -266,6 +136,9 @@ export const ShortsLocalDb = {
   },
 
   async addOrReplaceVideo(video: NewsShort): Promise<void> {
+    if ((video.sourcePlatform as string) === 'youtube' || (video.playbackType as string) === 'youtube_embed') {
+      return;
+    }
     const existing = await ShortsLocalDb.getVideos();
     const filtered = existing.filter((v) => v.id !== video.id && v.originalUrl !== video.originalUrl);
     await writeJson(DB_KEYS.videos, [video, ...filtered].slice(0, 120));
@@ -273,7 +146,13 @@ export const ShortsLocalDb = {
 
   async getPublishers(): Promise<ShortPublisher[]> {
     const saved = await readJson<ShortPublisher[]>(DB_KEYS.publishers, []);
-    if (saved.length > 0) return saved;
+    const filtered = saved.filter((p) => (p?.platform as string) !== 'youtube');
+    if (filtered.length > 0) {
+      if (filtered.length !== saved.length) {
+        await writeJson(DB_KEYS.publishers, filtered);
+      }
+      return filtered;
+    }
     await writeJson(DB_KEYS.publishers, DEFAULT_LOCAL_PUBLISHERS);
     return DEFAULT_LOCAL_PUBLISHERS;
   },

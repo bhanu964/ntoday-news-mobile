@@ -19,7 +19,6 @@ import {
   rankAndDiversifyShorts,
 } from './discovery/shortsClassifierTnifa';
 import { XDiscoveryProvider } from './discovery/XDiscoveryProvider';
-import { YouTubeDiscoveryProvider } from './discovery/YouTubeDiscoveryProvider';
 import { formatRelativeTime } from './ntodayApiService';
 import { ShortsLocalDb } from './shortsLocalDb';
 import { StorageService } from './storageService';
@@ -31,15 +30,14 @@ const isServer = typeof window === 'undefined';
 
 function resolvePlaybackType(platform: ShortVideoPlatform, contentType: 'embed' | 'hosted'): NewsShort['playbackType'] {
   if (contentType === 'hosted') return 'hosted_video';
-  if (platform === 'instagram') return 'instagram_embed';
   if (platform === 'facebook') return 'facebook_embed';
   if (platform === 'x') return 'x_embed';
-  return 'youtube_embed';
+  return 'instagram_embed';
 }
 
 function mapBackendShort(raw: Record<string, any>): NewsShort {
   const pubAt = raw.published_at || raw.created_at || null;
-  const platform = (raw.source_platform || 'youtube') as ShortVideoPlatform;
+  const platform = (raw.source_platform || 'instagram') as ShortVideoPlatform;
   const contentType = (raw.content_type || 'embed') as 'embed' | 'hosted';
   return {
     id: String(raw.id),
@@ -88,7 +86,7 @@ function mapBackendShort(raw: Record<string, any>): NewsShort {
   };
 }
 
-async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit): Promise<T> {
+async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
   const timer = setTimeout(() => {
     try {
@@ -96,7 +94,7 @@ async function fetchJsonWithTimeout<T>(url: string, init?: RequestInit): Promise
     } catch {
       // Ignore abort error
     }
-  }, REQUEST_TIMEOUT_MS);
+  }, timeoutMs);
 
   try {
     const res = await fetch(url, {
@@ -137,8 +135,7 @@ export const ShortsService = {
   },
 
   /**
-   * Run multi-platform discovery across YouTube, Instagram, Facebook, X into the local Expo DB.
-   * Ensures YouTube NEVER restricts to only Intoday's channel.
+   * Run multi-platform discovery across Instagram, Facebook, and X into the local Expo DB.
    */
   async syncLocalDiscoveryEngine(): Promise<{
     discoveredCount: number;
@@ -151,7 +148,6 @@ export const ShortsService = {
     ]);
 
     const providers = [
-      YouTubeDiscoveryProvider,
       InstagramDiscoveryProvider,
       FacebookDiscoveryProvider,
       XDiscoveryProvider,
@@ -192,7 +188,7 @@ export const ShortsService = {
   },
 
   /**
-   * Unified 4-Platform News Shorts Feed (YouTube + Instagram + Facebook + X + Hosted).
+   * Unified 3-Platform News Shorts Feed (Facebook + Instagram + X + Hosted).
    * Uses live ntodaynews.com backend if deployed, or seamlessly runs the Local Expo DB + TNIFA Aggregator.
    */
   async fetchShortsFeed(params: {
@@ -242,24 +238,28 @@ export const ShortsService = {
         status: boolean;
         shorts?: Record<string, any>[];
         has_more?: boolean;
-      }>(`${API_V1_BASE}/shorts/feed?${qs.toString()}`);
+      }>(`${API_V1_BASE}/shorts/feed?${qs.toString()}`, undefined, 2500);
 
       if (res.status && Array.isArray(res.shorts) && res.shorts.length > 0) {
-        const items = res.shorts.map((r) => {
-          const mapped = mapBackendShort(r);
-          return {
-            ...mapped,
-            isBookmarked: mapped.isBookmarked || savedIds.includes(mapped.id),
-            isLiked: mapped.isLiked || likedIds.includes(mapped.id),
-          };
-        });
-        return { shorts: items, hasMore: Boolean(res.has_more), source: 'backend_api' };
+        const items = res.shorts
+          .filter((r) => String(r?.source_platform || '').toLowerCase() !== 'youtube')
+          .map((r) => {
+            const mapped = mapBackendShort(r);
+            return {
+              ...mapped,
+              isBookmarked: mapped.isBookmarked || savedIds.includes(mapped.id),
+              isLiked: mapped.isLiked || likedIds.includes(mapped.id),
+            };
+          });
+        if (items.length > 0) {
+          return { shorts: items, hasMore: Boolean(res.has_more), source: 'backend_api' };
+        }
       }
     } catch {
-      // Backend /api/v1/shorts returns 404 until uploaded tomorrow — proceed smoothly to Local Expo DB + Multi-Provider Discovery
+      // Backend /api/v1/shorts not available — proceed cleanly to Local Expo DB + 3-Provider Discovery
     }
 
-    // 2. Local Expo Database + Multi-Publisher 4-Platform Discovery + TNIFA Ranking
+    // 2. Local Expo Database + 3-Platform Discovery (Facebook, Instagram, X) + TNIFA Ranking
     let [storedVideos, diagMeta, publishers, keywords, weights, seenIds] = await Promise.all([
       ShortsLocalDb.getVideos(),
       ShortsLocalDb.getDiagMeta(),
@@ -311,7 +311,7 @@ export const ShortsService = {
   },
 
   /**
-   * Add a public video URL (YouTube, Instagram Reel, Facebook Video, X Status) directly into Local Expo DB.
+   * Add a public video URL (Facebook Reel/Video, Instagram Reel, or X Status) directly into Local Expo DB.
    */
   async addManualVideoUrl(
     rawUrl: string,
@@ -327,8 +327,16 @@ export const ShortsService = {
       res = await FacebookDiscoveryProvider.resolveUrl(trimmed);
     } else if (/x\.com|twitter\.com/i.test(trimmed)) {
       res = await XDiscoveryProvider.resolveUrl(trimmed);
+    } else if (/youtube\.com|youtu\.be/i.test(trimmed)) {
+      res = {
+        valid: false,
+        error: 'YouTube Shorts are disabled. Only public Facebook, Instagram, and X URLs are allowed.',
+      };
     } else {
-      res = await YouTubeDiscoveryProvider.resolveUrl(trimmed);
+      res = {
+        valid: false,
+        error: 'Unsupported URL. Paste a public Instagram Reel, Facebook Reel/Video, or X status URL.',
+      };
     }
 
     if (!res.valid || !res.candidate) {
@@ -372,7 +380,7 @@ export const ShortsService = {
       ShortsLocalDb.getDiagMeta(),
     ]);
 
-    const perPlatform: Record<string, number> = { youtube: 0, instagram: 0, facebook: 0, x: 0 };
+    const perPlatform: Record<string, number> = { instagram: 0, facebook: 0, x: 0 };
     let eligibleCount = 0;
     let pendingCount = 0;
 
@@ -391,8 +399,16 @@ export const ShortsService = {
         sourceMode = 'backend_api';
       }
     } catch (err: any) {
-      backendStatus = `${err?.message || 'HTTP 404'} (Backend /api/v1/shorts not uploaded yet; Local Expo DB & Multi-Channel RSS active)`;
+      backendStatus = `${err?.message || 'HTTP 404'} (Backend /api/v1/shorts not deployed yet; Local Expo DB active for FB, IG, X)`;
     }
+
+    const rawRv = Constants.expoConfig?.runtimeVersion;
+    const runtimeVersionStr =
+      typeof rawRv === 'string'
+        ? rawRv
+        : rawRv && typeof rawRv === 'object' && 'policy' in rawRv
+        ? `${Constants.expoConfig?.version || '1.0.0'} (${String((rawRv as { policy?: string }).policy || 'appVersion')})`
+        : Constants.expoConfig?.version || '1.0.0';
 
     return {
       sourceMode,
@@ -401,7 +417,7 @@ export const ShortsService = {
       webViewMethod: wv.method,
       expoVideoAvailable: true,
       appVersion: Constants.expoConfig?.version || '1.0.0',
-      runtimeVersion: String(Constants.expoConfig?.runtimeVersion || '1.0.0'),
+      runtimeVersion: runtimeVersionStr,
       lastDiscoveryAt: diagMeta.lastDiscoveryAt,
       discoveredPerPlatform: perPlatform,
       eligibleCount,
@@ -409,7 +425,6 @@ export const ShortsService = {
       rejectedCount: (diagMeta.rejectedReasons || []).length,
       rejectedReasons: diagMeta.rejectedReasons || [],
       providers: [
-        { ...YouTubeDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.youtube || [])[0] || null },
         { ...InstagramDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.instagram || [])[0] || null },
         { ...FacebookDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.facebook || [])[0] || null },
         { ...XDiscoveryProvider.getStatus(), lastError: (diagMeta.providerErrors?.x || [])[0] || null },

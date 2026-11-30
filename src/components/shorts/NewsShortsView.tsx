@@ -29,12 +29,14 @@ import { ShortsDiagnosticsModal } from './ShortsDiagnosticsModal';
 interface NewsShortsViewProps {
   isTelugu: boolean;
   isActiveScreen?: boolean;
+  containerHeight?: number;
   onBack?: () => void;
 }
 
 export function NewsShortsView({
   isTelugu,
   isActiveScreen = true,
+  containerHeight: propContainerHeight,
   onBack,
 }: NewsShortsViewProps) {
   const insets = useSafeAreaInsets();
@@ -59,12 +61,18 @@ export function NewsShortsView({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showFilters, setShowFilters] = useState<boolean>(false);
   const [showDiagnostics, setShowDiagnostics] = useState<boolean>(false);
+  const [diagInitialTab, setDiagInitialTab] = useState<'status' | 'curate' | 'sources'>('status');
 
   const flatListRef = useRef<FlatList<NewsShort>>(null);
   const activeProgressRef = useRef<{ id: string; watch: number; pct: number }>({ id: '', watch: 0, pct: 0 });
   const containerWidth = Platform.OS === 'web' ? Math.min(windowWidth, 480) : windowWidth;
   const [measuredHeight, setMeasuredHeight] = useState<number>(0);
-  const pageHeight = measuredHeight > 0 ? measuredHeight : Math.max(540, windowHeight);
+  const pageHeight =
+    measuredHeight > 0
+      ? measuredHeight
+      : propContainerHeight && propContainerHeight > 0
+      ? propContainerHeight
+      : Math.max(540, windowHeight);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
@@ -228,9 +236,12 @@ export function NewsShortsView({
           setMeasuredHeight(h);
         }
       }}>
-      {measuredHeight <= 0 || (loading && shorts.length === 0) ? (
+      {loading && shorts.length === 0 ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color="#E50914" />
+          <Text style={styles.stateTitle}>
+            {isTelugu ? 'న్యూస్ షార్ట్స్ లోడ్ అవుతున్నాయి...' : 'Loading News Shorts...'}
+          </Text>
         </View>
       ) : errorMsg && shorts.length === 0 ? (
         <View style={styles.centerBox}>
@@ -246,11 +257,34 @@ export function NewsShortsView({
         <View style={styles.centerBox}>
           <Ionicons name="videocam-outline" size={48} color="#71717A" />
           <Text style={styles.stateTitle}>
-            {isTelugu ? 'ప్రస్తుతం వీడియో షార్ట్స్ లేవు' : 'No Video Shorts Available'}
+            {isTelugu
+              ? 'Facebook, Instagram లేదా X షార్ట్స్ లేవు'
+              : 'No Facebook, Instagram, or X Shorts Available'}
           </Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => loadFeed(1, false)}>
-            <Text style={styles.retryBtnText}>{isTelugu ? 'రీలోడ్' : 'Refresh'}</Text>
-          </TouchableOpacity>
+          <Text style={styles.stateSub}>
+            {isTelugu
+              ? 'పబ్లిక్ Facebook, Instagram లేదా X వీడియో లింక్ జోడించండి — లేదా సర్వర్ API కీలతో రీఫ్రెష్ చేయండి.'
+              : 'Add a public Facebook Reel/Video, Instagram Reel, or X video link — or sync once Meta/X keys are configured on the server.'}
+          </Text>
+          <View style={styles.emptyActionsRow}>
+            <TouchableOpacity
+              style={styles.retryBtn}
+              onPress={() => {
+                setDiagInitialTab('curate');
+                setShowDiagnostics(true);
+              }}>
+              <Text style={styles.retryBtnText}>
+                {isTelugu ? 'URL జోడించండి' : 'Add Facebook / IG / X URL'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.secondaryBtn}
+              onPress={() => loadFeed(1, false, true)}>
+              <Text style={styles.secondaryBtnText}>
+                {isTelugu ? 'రీఫ్రెష్' : 'Refresh'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       ) : (
         <FlatList
@@ -403,7 +437,10 @@ export function NewsShortsView({
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.topIconBtn}
-              onPress={() => setShowDiagnostics(true)}
+              onPress={() => {
+                setDiagInitialTab('status');
+                setShowDiagnostics(true);
+              }}
               accessibilityLabel="Shorts diagnostics and add URL">
               <Ionicons name="pulse-outline" size={18} color="#FFFFFF" />
             </TouchableOpacity>
@@ -471,6 +508,7 @@ export function NewsShortsView({
       <ShortsDiagnosticsModal
         visible={showDiagnostics}
         isTelugu={isTelugu}
+        initialTab={diagInitialTab}
         onClose={() => setShowDiagnostics(false)}
         onFeedUpdated={() => loadFeed(1, false, false)}
       />
@@ -622,16 +660,43 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     textAlign: 'center',
   },
+  stateSub: {
+    color: '#A1A1AA',
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    maxWidth: 320,
+  },
+  emptyActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 6,
+  },
   retryBtn: {
     backgroundColor: '#E50914',
-    paddingHorizontal: 22,
-    paddingVertical: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
     borderRadius: 20,
   },
   retryBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
+  },
+  secondaryBtn: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 20,
+  },
+  secondaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   footerLoader: {
     height: 60,

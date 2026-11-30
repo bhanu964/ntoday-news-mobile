@@ -20,7 +20,6 @@ import {
   openExternalPlatformUrl,
 } from './players/webViewAvailability';
 import { XPlaybackProvider } from './players/XPlaybackProvider';
-import { YouTubePlaybackProvider } from './players/YouTubePlaybackProvider';
 
 interface PlayerErrorBoundaryProps {
   children: React.ReactNode;
@@ -63,8 +62,6 @@ interface ShortVideoPlayerProps {
 
 function getPlatformDisplayName(platform: ShortVideoPlatform, isTelugu: boolean): string {
   switch (platform) {
-    case 'youtube':
-      return 'YouTube';
     case 'instagram':
       return 'Instagram';
     case 'facebook':
@@ -81,8 +78,6 @@ function hasValidProviderSource(short: NewsShort, isHosted: boolean): string | n
     return short.playbackUrl ? null : 'Hosted video stream URL is missing.';
   }
   switch (short.sourcePlatform) {
-    case 'youtube':
-      return short.providerVideoId ? null : 'YouTube video ID is missing.';
     case 'instagram':
       return short.embedUrl || short.providerVideoId
         ? null
@@ -189,7 +184,7 @@ export function ShortVideoPlayer({
     if (!shouldRunPlayer || !isBuffering || hasError || webViewUnavailable) return;
     const timer = setTimeout(() => {
       setIsBuffering(false);
-    }, 9000);
+    }, 4000);
     return () => clearTimeout(timer);
   }, [shouldRunPlayer, isBuffering, hasError, webViewUnavailable]);
 
@@ -240,8 +235,6 @@ export function ShortVideoPlayer({
       return <HostedVideoPlaybackProvider key={`hosted-${short.id}-${retrySeed}`} {...providerProps} />;
     }
     switch (short.sourcePlatform) {
-      case 'youtube':
-        return <YouTubePlaybackProvider key={`yt-${short.id}-${retrySeed}`} {...providerProps} />;
       case 'instagram':
         return <InstagramPlaybackProvider key={`ig-${short.id}-${retrySeed}`} {...providerProps} />;
       case 'facebook':

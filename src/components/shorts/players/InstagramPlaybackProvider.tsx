@@ -41,6 +41,7 @@ export function InstagramPlaybackProvider({
   return (
     <NativeWebView
       style={styles.webview}
+      containerStyle={styles.webviewContainer}
       source={{ html, baseUrl: 'https://ntodaynews.com' }}
       userAgent={MOBILE_CHROMIUM_UA}
       originWhitelist={['*']}
@@ -65,8 +66,12 @@ export function InstagramPlaybackProvider({
 }
 
 const styles = StyleSheet.create({
+  webviewContainer: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
   webview: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: 'transparent',
   },
 });

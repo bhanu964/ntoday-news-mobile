@@ -23,6 +23,7 @@ import {
 interface ShortsDiagnosticsModalProps {
   visible: boolean;
   isTelugu: boolean;
+  initialTab?: ModalTab;
   onClose: () => void;
   onFeedUpdated?: () => void;
 }
@@ -32,10 +33,11 @@ type ModalTab = 'status' | 'curate' | 'sources';
 export function ShortsDiagnosticsModal({
   visible,
   isTelugu,
+  initialTab = 'status',
   onClose,
   onFeedUpdated,
 }: ShortsDiagnosticsModalProps) {
-  const [activeTab, setActiveTab] = useState<ModalTab>('status');
+  const [activeTab, setActiveTab] = useState<ModalTab>(initialTab);
   const [snapshot, setSnapshot] = useState<ShortsDiagnosticsSnapshot | null>(null);
   const [publishers, setPublishers] = useState<ShortPublisher[]>([]);
   const [keywords, setKeywords] = useState<ShortDiscoveryKeyword[]>([]);
@@ -70,10 +72,11 @@ export function ShortsDiagnosticsModal({
 
   useEffect(() => {
     if (visible) {
+      setActiveTab(initialTab);
       setCurateMessage(null);
       loadDiagnostics();
     }
-  }, [visible, loadDiagnostics]);
+  }, [visible, initialTab, loadDiagnostics]);
 
   const handleRunSync = async () => {
     if (isSyncing) return;
@@ -92,7 +95,7 @@ export function ShortsDiagnosticsModal({
     if (!trimmed) {
       setCurateMessage({
         ok: false,
-        text: isTelugu ? 'దయచేసి వీడియో URL నమోదు చేయండి.' : 'Please paste a public YouTube, Instagram, Facebook, or X video URL.',
+        text: isTelugu ? 'దయచేసి Instagram, Facebook లేదా X వీడియో URL నమోదు చేయండి.' : 'Please paste a public Instagram, Facebook, or X video URL.',
       });
       return;
     }
@@ -145,7 +148,7 @@ export function ShortsDiagnosticsModal({
             <Text style={styles.headerSub}>
               {snapshot
                 ? `Engine: ${snapshot.sourceMode === 'backend_api' ? 'Production API' : 'Local Expo Aggregator'}`
-                : 'Inspecting player & 4-platform discovery'}
+                : 'Inspecting player & Facebook, Instagram, X discovery'}
             </Text>
           </View>
           <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close diagnostics">
@@ -226,7 +229,7 @@ export function ShortsDiagnosticsModal({
               {/* Sync Button & Counts */}
               <View style={styles.card}>
                 <View style={styles.cardHeaderRow}>
-                  <Text style={styles.cardTitle}>4-Platform Discovery Engine</Text>
+                  <Text style={styles.cardTitle}>Facebook, Instagram & X Engine</Text>
                   <TouchableOpacity
                     style={styles.syncBtn}
                     onPress={handleRunSync}
@@ -246,10 +249,6 @@ export function ShortsDiagnosticsModal({
                   <View style={styles.statBox}>
                     <Text style={styles.statNum}>{snapshot.eligibleCount}</Text>
                     <Text style={styles.statLabel}>Eligible</Text>
-                  </View>
-                  <View style={styles.statBox}>
-                    <Text style={styles.statNum}>{snapshot.discoveredPerPlatform.youtube || 0}</Text>
-                    <Text style={styles.statLabel}>YouTube</Text>
                   </View>
                   <View style={styles.statBox}>
                     <Text style={styles.statNum}>{snapshot.discoveredPerPlatform.instagram || 0}</Text>
@@ -356,9 +355,9 @@ export function ShortsDiagnosticsModal({
 
           {activeTab === 'curate' ? (
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Add News Video from Any of the 4 Platforms</Text>
+              <Text style={styles.cardTitle}>Add News Video from Facebook, Instagram, or X</Text>
               <Text style={styles.providerNote}>
-                Paste any public YouTube Short/Watch link, Instagram Reel URL, Facebook Video/Reel URL, or X (Twitter) status URL. Official embed metadata is validated without scraping.
+                Paste any public Instagram Reel URL, Facebook Video/Reel URL, or X (Twitter) status URL. Official embed metadata is validated without scraping.
               </Text>
 
               <Text style={styles.inputLabel}>Public Video URL *</Text>
@@ -366,7 +365,7 @@ export function ShortsDiagnosticsModal({
                 style={styles.input}
                 value={urlInput}
                 onChangeText={setUrlInput}
-                placeholder="https://www.instagram.com/reel/... or facebook.com/... or x.com/... or youtube.com/..."
+                placeholder="https://www.instagram.com/reel/... or facebook.com/... or x.com/..."
                 placeholderTextColor="#71717A"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -377,7 +376,7 @@ export function ShortsDiagnosticsModal({
                 style={styles.input}
                 value={titleInput}
                 onChangeText={setTitleInput}
-                placeholder="Leave blank to auto-resolve via YouTube/oEmbed"
+                placeholder="Leave blank to auto-resolve via X/Meta oEmbed"
                 placeholderTextColor="#71717A"
               />
 

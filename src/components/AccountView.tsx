@@ -786,7 +786,7 @@ export function AccountView({ onBack, isTelugu: propIsTelugu }: AccountViewProps
               <AccountMenuRow
                 icon="videocam-outline"
                 label={isTelugu ? 'షార్ట్స్ డయాగ్నోస్టిక్స్ & సోర్సెస్' : 'Shorts Diagnostics & Sources'}
-                subtitle={isTelugu ? 'YouTube, IG, FB, X స్థితి & URL జోడింపు' : '4-platform discovery status & URL curator'}
+                subtitle={isTelugu ? 'FB, IG, X స్థితి & URL జోడింపు' : 'Facebook, Instagram, X status & URL curator'}
                 onPress={() => setShowShortsDiagnostics(true)}
                 palette={palette}
               />

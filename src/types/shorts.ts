@@ -1,5 +1,4 @@
 export type ShortVideoPlatform =
-  | 'youtube'
   | 'instagram'
   | 'facebook'
   | 'x'
@@ -9,7 +8,6 @@ export type ShortVideoPlatform =
 export type ShortVideoContentType = 'embed' | 'hosted';
 
 export type ShortPlaybackType =
-  | 'youtube_embed'
   | 'instagram_embed'
   | 'facebook_embed'
   | 'x_embed'
